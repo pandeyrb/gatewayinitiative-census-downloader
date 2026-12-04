@@ -8,13 +8,13 @@ import plotly.graph_objects as go
 import streamlit as st
 
 # ── Page config ───────────────────────────────────────────────────────────────
-st.title(“Census Downloader Dashboard”)
-st.set_page_config(
+st.set_page_config(  # must be the first Streamlit call on streamlit < 1.44
     page_title="Lawrence MA · Census Dashboard",
     page_icon="🏙",
     layout="wide",
     initial_sidebar_state="expanded",
 )
+st.title("Census Downloader Dashboard")
 
 # ── Color palette ─────────────────────────────────────────────────────────────
 NAVY    = "#1B3A6B"
@@ -228,6 +228,8 @@ def _is_null(val) -> bool:
 
 
 def _weighted_mean(df: pd.DataFrame, val_col: str, weight_col: str) -> float | None:
+    if val_col not in df or weight_col not in df:  # column lives in a topic not downloaded
+        return None
     mask = ~df[val_col].isna() & ~df[weight_col].isna() & (df[val_col] > 0)
     if mask.sum() == 0:
         return None

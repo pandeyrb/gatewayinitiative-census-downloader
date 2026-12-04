@@ -140,7 +140,11 @@ def parse_question(question: str, codebook: pd.DataFrame, city: str, year: int, 
     raw = llm(PARSE_PROMPT.format(city=city, year=year, codebook=lines, topics=catalog,
                                   max_vars=MAX_VARS, question=question))
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip())
-    return validate_filters(json.loads(raw), codebook, topics)
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise GeminiUnavailable("Gemini sent back an unreadable reply; please try again.") from e
+    return validate_filters(parsed, codebook, topics)
 
 
 def validate_filters(f: dict, codebook: pd.DataFrame, topics=()) -> dict:
@@ -311,7 +315,8 @@ def ask(question: str, city: str = "lawrence", topic: str = "demographics", year
     rows = run_query(con, filters)
     answer = llm(ANSWER_PROMPT.format(year=year, city=city, question=question,
                                       scope=describe(filters), rows=for_prompt(rows)))
-    return {"filters": filters, "rows": len(rows), "topic": topic, "answer": (answer or "").strip()}
+    answer = (answer or "").strip() or "Sorry, no answer came back from Gemini; please try again."
+    return {"filters": filters, "rows": len(rows), "topic": topic, "answer": answer}
 
 
 def _net_errors() -> tuple:
@@ -337,7 +342,8 @@ def gemini(waits=RETRY_WAITS, sleep=None):
     """Return a prompt -> text function backed by Gemini (key from GEMINI_API_KEY or .env).
 
     Overload (503), rate-limit (429) and connection errors are retried a few times with a message
-    on stderr. The SDK's own retries are off: they wait silently, which looks like a hang.
+    on stderr. The SDK makes a single attempt by default, so one overload used to end in a traceback;
+    attempts=1 is set explicitly so SDK retries never stack on top of these.
     """
     import sys
     import time
@@ -364,10 +370,11 @@ def gemini(waits=RETRY_WAITS, sleep=None):
                 transient = code in (429, 500, 503, 504) or not isinstance(e, errors.APIError)
                 if not transient:
                     raise
-                why = {429: "rate limit reached", 503: "overloaded"}.get(code, "not responding")
+                why = {429: "Gemini's rate limit was reached", 503: "Gemini is overloaded"}.get(
+                    code, "Gemini is not responding")
                 if wait is None:
-                    raise GeminiUnavailable(f"Gemini is {why} right now; please try again in a minute.") from e
-                print(f"Gemini is {why}; retrying in {wait}s ({i + 1}/{len(waits)})…", file=sys.stderr)
+                    raise GeminiUnavailable(f"{why}; please try again in a minute.") from e
+                print(f"{why}; retrying in {wait}s ({i + 1}/{len(waits)})…", file=sys.stderr)
                 sleep(wait)
     return call
 

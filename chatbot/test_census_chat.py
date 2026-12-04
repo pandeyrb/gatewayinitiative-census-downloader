@@ -246,6 +246,20 @@ def test_unknown_suggested_topic_is_dropped():
     assert r["filters"]["suggest_topic"] is None and r["answer"] == "The demographics data doesn't cover that question."
 
 
+def test_empty_answer_gets_a_message_not_a_blank_line():
+    r = ask("q", city="testcity", outputs=make_outputs(), llm=scripted({"variable_codes": [POP]}, ""))
+    assert r["answer"].startswith("Sorry, no answer came back")
+
+
+def test_unreadable_parse_reply_is_a_clear_error():
+    from chatbot.census_chat import GeminiUnavailable
+    try:
+        ask("q", city="testcity", outputs=make_outputs(), llm=scripted(""))
+        raise AssertionError("should have raised")
+    except GeminiUnavailable as e:
+        assert "unreadable" in str(e)
+
+
 class _FakeModels:
     def __init__(self, failures):
         self.failures, self.calls = list(failures), 0
@@ -286,7 +300,7 @@ def test_gemini_gives_up_with_clear_error():
     try:
         call("hi"); raise AssertionError("should have raised")
     except GeminiUnavailable as e:
-        assert "overloaded" in str(e) and models.calls == 4 and waits == [1, 2, 3]
+        assert str(e).startswith("Gemini is overloaded") and models.calls == 4 and waits == [1, 2, 3]
 
 
 def test_gemini_retries_a_dropped_connection():

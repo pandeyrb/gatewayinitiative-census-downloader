@@ -8,7 +8,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 # ── Page config ───────────────────────────────────────────────────────────────
-st.set_page_config(  # must be the first Streamlit call on streamlit < 1.44
+st.set_page_config(
     page_title="Lawrence MA · Census Dashboard",
     page_icon="🏙",
     layout="wide",
@@ -605,24 +605,24 @@ with tab_demo:
     if demo_place is None:
         _not_downloaded("demographics")
     else:
-        st.plotly_chart(fig_age_pyramid(row, subtitle), use_container_width=True)
+        st.plotly_chart(fig_age_pyramid(row, subtitle), width="stretch")
         st.divider()
         col_race, col_hisp = st.columns(2)
         with col_race:
-            st.plotly_chart(fig_race(row, subtitle), use_container_width=True)
+            st.plotly_chart(fig_race(row, subtitle), width="stretch")
         with col_hisp:
             if _is_null(row.get("B03001_001E")):
                 st.info("Hispanic/Latino detail (B03001) is suppressed at this geography level. "
                         "Switch to City Total or a specific Census Tract.", icon="ℹ️")
             else:
-                st.plotly_chart(fig_hispanic(row, subtitle), use_container_width=True)
+                st.plotly_chart(fig_hispanic(row, subtitle), width="stretch")
         st.divider()
         with st.expander("View underlying demographics data"):
             if geo_level == "City Total":
-                st.dataframe(demo_place, use_container_width=True, hide_index=True)
+                st.dataframe(demo_place, width="stretch", hide_index=True)
             elif demo_tract is not None:
                 st.dataframe(demo_tract.drop(columns=["_label"], errors="ignore"),
-                             use_container_width=True, hide_index=True)
+                             width="stretch", hide_index=True)
 
 # ── Income & Poverty tab ──────────────────────────────────────────────────────
 with tab_inc:
@@ -655,8 +655,8 @@ with tab_inc:
         m3.metric("SNAP/Food Stamps", snap_pct)
         m4.metric("Deep Poverty (< 50%)", deep_pov)
 
-        st.plotly_chart(fig_income_dist(irow, isubtitle), use_container_width=True)
-        st.plotly_chart(fig_poverty_depth(irow, isubtitle), use_container_width=True)
+        st.plotly_chart(fig_income_dist(irow, isubtitle), width="stretch")
+        st.plotly_chart(fig_poverty_depth(irow, isubtitle), width="stretch")
 
         st.subheader("Median Household Income by Race/Ethnicity")
         race_inc = {
@@ -680,7 +680,7 @@ with tab_inc:
                 plot_bgcolor="white", paper_bgcolor="white",
                 height=360, margin=dict(l=60, r=30, t=70, b=60),
             )
-            st.plotly_chart(fig_ri, use_container_width=True)
+            st.plotly_chart(fig_ri, width="stretch")
 
 # ── Education tab ─────────────────────────────────────────────────────────────
 with tab_edu:
@@ -712,7 +712,7 @@ with tab_edu:
         e2.metric("Bachelor's or Higher", _pct(ba_plus, total_25))
         e3.metric("Currently Enrolled", _pct(enrolled, total_3))
 
-        st.plotly_chart(fig_attainment(erow, esubtitle), use_container_width=True)
+        st.plotly_chart(fig_attainment(erow, esubtitle), width="stretch")
 
         st.subheader("School Enrollment (Population 3+)")
         enroll_labels = ["Pre-K / Nursery", "Kindergarten", "Grades 1–4", "Grades 5–8",
@@ -734,7 +734,7 @@ with tab_edu:
             plot_bgcolor="white", paper_bgcolor="white",
             height=400, margin=dict(l=60, r=30, t=70, b=80),
         )
-        st.plotly_chart(fig_enroll, use_container_width=True)
+        st.plotly_chart(fig_enroll, width="stretch")
 
 # ── Housing tab ───────────────────────────────────────────────────────────────
 with tab_hous:
@@ -781,9 +781,9 @@ with tab_hous:
                 title=dict(text=f"Housing Tenure  ·  {hsubtitle}", font_size=15, font_color=SLATE),
                 height=360, margin=dict(l=20, r=20, t=60, b=20),
             )
-            st.plotly_chart(fig_ten, use_container_width=True)
+            st.plotly_chart(fig_ten, width="stretch")
         with col_burden:
-            st.plotly_chart(fig_rent_burden(hrow, hsubtitle), use_container_width=True)
+            st.plotly_chart(fig_rent_burden(hrow, hsubtitle), width="stretch")
 
 # ── Economic tab ──────────────────────────────────────────────────────────────
 with tab_eco:
@@ -835,9 +835,9 @@ with tab_eco:
                 plot_bgcolor="white", paper_bgcolor="white",
                 height=380, margin=dict(l=60, r=30, t=70, b=80),
             )
-            st.plotly_chart(fig_emp, use_container_width=True)
+            st.plotly_chart(fig_emp, width="stretch")
         with col_occ:
-            st.plotly_chart(fig_occupation(xrow, xsubtitle), use_container_width=True)
+            st.plotly_chart(fig_occupation(xrow, xsubtitle), width="stretch")
 
 # ── Health tab ────────────────────────────────────────────────────────────────
 with tab_hlth:
@@ -878,7 +878,7 @@ with tab_hlth:
         hl3.metric("With a Disability (est.)",
                    _pct(disab_m + disab_f, safe(hlrow, "B18101_001E", None)))
 
-        st.plotly_chart(fig_health_insurance(hlrow, hlsubtitle), use_container_width=True)
+        st.plotly_chart(fig_health_insurance(hlrow, hlsubtitle), width="stretch")
 
 # ── Commuting tab ─────────────────────────────────────────────────────────────
 with tab_com:
@@ -910,9 +910,9 @@ with tab_com:
 
         col_mode, col_time = st.columns(2)
         with col_mode:
-            st.plotly_chart(fig_commute_mode(crow, csubtitle), use_container_width=True)
+            st.plotly_chart(fig_commute_mode(crow, csubtitle), width="stretch")
         with col_time:
-            st.plotly_chart(fig_travel_time(crow, csubtitle), use_container_width=True)
+            st.plotly_chart(fig_travel_time(crow, csubtitle), width="stretch")
 
 # ── Internet Access tab ───────────────────────────────────────────────────────
 with tab_net:
@@ -938,7 +938,7 @@ with tab_net:
 
         col_int, col_comp = st.columns(2)
         with col_int:
-            st.plotly_chart(fig_internet(nrow, nsubtitle), use_container_width=True)
+            st.plotly_chart(fig_internet(nrow, nsubtitle), width="stretch")
         with col_comp:
             comp_labels = ["Desktop/Laptop", "Smartphone", "Tablet", "No computer"]
             comp_codes  = ["B28001_003E", "B28001_005E", "B28001_007E", "B28001_011E"]
@@ -957,7 +957,7 @@ with tab_net:
                 plot_bgcolor="white", paper_bgcolor="white",
                 height=340, margin=dict(l=60, r=30, t=70, b=60),
             )
-            st.plotly_chart(fig_comp, use_container_width=True)
+            st.plotly_chart(fig_comp, width="stretch")
 
         if net_place is not None:
             st.subheader("Internet Access by Income Level")

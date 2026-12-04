@@ -36,7 +36,7 @@ pip install -r requirements.txt
 
 ### Census API key (recommended)
 
-Register for a free key at <https://api.census.gov/signup.html>. Without one, the Census Bureau allows roughly 500 unauthenticated requests per day; with a key, limits are much higher.
+Register for a free key at <https://api.census.gov/signup.html>. The Census API now rejects requests without a key (it returns a "Missing Key" page), so a key is required.
 
 Create a `.env` file in the project root:
 
@@ -44,7 +44,7 @@ Create a `.env` file in the project root:
 CENSUS_API_KEY=your_key_here
 ```
 
-The tool works without a key but prints a warning at startup.
+Without a key the tool prints a warning, every request fails, and the run exits with an error instead of writing files.
 
 ---
 

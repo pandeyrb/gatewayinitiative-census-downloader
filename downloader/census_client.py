@@ -9,6 +9,7 @@ Handles:
 """
 
 import os
+import re
 import time
 import sys
 from pathlib import Path
@@ -39,9 +40,9 @@ class CensusClient:
         self.api_key = os.getenv("CENSUS_API_KEY")
         if not self.api_key:
             print(
-                "WARNING: CENSUS_API_KEY not set. Requests will be unauthenticated "
-                "and subject to lower rate limits (~500/day). "
-                "Get a free key at https://api.census.gov/signup.html",
+                "WARNING: CENSUS_API_KEY not set. The Census API now rejects requests "
+                "without a key (\"Missing Key\"). "
+                "Get a free key at https://api.census.gov/data/key_signup.html and add it to .env",
                 file=sys.stderr,
             )
 
@@ -148,7 +149,11 @@ class CensusClient:
         try:
             data = resp.json()
         except ValueError:
-            print(f"    ERROR: non-JSON response: {resp.text[:200]}", file=sys.stderr)
+            if re.search(r"<title>\s*(Missing|Invalid) Key", resp.text, re.I):
+                print("    ERROR: the Census API rejected the API key (missing or invalid). "
+                      "Set a valid CENSUS_API_KEY in .env.", file=sys.stderr)
+            else:
+                print(f"    ERROR: non-JSON response: {resp.text[:200]}", file=sys.stderr)
             return None
 
         if not data or not isinstance(data, list) or len(data) < 2:

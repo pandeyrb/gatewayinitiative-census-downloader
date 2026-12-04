@@ -13,6 +13,7 @@ A modular Python CLI for downloading US Census Bureau ACS 5-year data for all 26
    - [Step 2 — Download the data](#step-2--download-the-data)
    - [Step 3 — Use the codebook](#step-3--use-the-codebook)
    - [Step 4 — Launch the dashboard](#step-4--launch-the-dashboard)
+   - [Step 5 — Ask questions in plain English (chatbot)](#step-5--ask-questions-in-plain-english-chatbot)
    - [Advanced: Building a custom topic](#advanced-building-a-custom-topic)
 4. [CLI Reference](#4-cli-reference)
 5. [How the Downloader Works](#5-how-the-downloader-works)
@@ -72,6 +73,14 @@ census_downloader/
 │       ├── employment.yaml           # Employment by sex/age, commute, earnings by sex/education
 │       ├── internet_access.yaml      # Computer & internet subscriptions by income/age
 │       └── disability_characteristics.yaml  # S1810 subject table (use --dataset acs/acs5/subject)
+│
+├── chatbot/
+│   ├── census_chat.py                # Plain-English Q&A over downloaded CSVs (Gemini + DuckDB)
+│   ├── test_census_chat.py           # Offline tests (fake model, synthetic CSVs)
+│   └── eval_chat.py                  # Live 26-question evaluation against the Lawrence CSVs
+│
+├── tests/
+│   └── test_pipeline_failures.py     # Offline downloader failure/exit-code tests
 │
 ├── downloader/
 │   ├── __init__.py
@@ -197,6 +206,46 @@ Open <http://localhost:8501>. The sidebar lets you switch between **City Total**
 - **Internet Access** — internet subscriptions by income and age
 
 Each tab loads its data independently — download topics in any order.
+
+### Step 5 — Ask questions in plain English (chatbot)
+
+`chatbot/census_chat.py` answers questions from the downloaded CSVs. Gemini turns the question into
+filters (which variables, which areas, sort order, sum, percentage); DuckDB runs an exact query over
+every row; Gemini then writes a one-to-three-sentence answer from the returned rows only. There is no
+vector database, and the model never writes SQL.
+
+Add a Gemini key to `.env` (get one at <https://aistudio.google.com/apikey>):
+
+```
+GEMINI_API_KEY=your_key_here
+```
+
+Then ask (defaults: `--city lawrence --topic demographics --year 2022`):
+
+```bash
+python -m chatbot.census_chat "What is the total population of Lawrence?"
+# The total population of Lawrence is 88,067.
+
+python -m chatbot.census_chat "Which 3 census tracts have the highest percentage of non-citizens?"
+python -m chatbot.census_chat "How many Lawrence residents are 65 or older?"
+python -m chatbot.census_chat --show-filters "How many households speak only English at home?"
+```
+
+- Supports city and tract lookups, rankings, percentages of a same-table total, and sums of several
+  variables (for example all age groups 65+).
+- A question outside the loaded topic is answered from another topic if that topic has been
+  downloaded (for example "unemployment rate" from `economic`); otherwise the bot names the topic and
+  prints the download command.
+- Gemini overload and rate-limit errors are retried three times, then reported in one line.
+- Set `GEMINI_MODEL` to use another model (default `gemini-3.5-flash-lite`).
+
+Tests:
+
+```bash
+python -m chatbot.test_census_chat   # offline, no keys needed
+python tests/test_pipeline_failures.py
+python -m chatbot.eval_chat           # live: needs GEMINI_API_KEY, demographics + economic downloaded
+```
 
 ---
 

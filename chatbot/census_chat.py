@@ -438,6 +438,9 @@ def gemini(waits=RETRY_WAITS, sleep=None):
             except (errors.APIError, *_net_errors()) as e:
                 code = getattr(e, "code", None)
                 transient = code in (429, 500, 503, 504) or not isinstance(e, errors.APIError)
+                if code in (403, 404):  # no access to the project, or a model name it doesn't serve
+                    raise GeminiUnavailable(f"Gemini refused the request ({code}: {e.message}); check "
+                                            "GEMINI_MODEL and the project's access.") from e
                 if not transient:
                     raise
                 why = {429: "Gemini's rate limit was reached", 503: "Gemini is overloaded"}.get(

@@ -384,6 +384,20 @@ def test_gemini_does_not_retry_a_bad_request():
         assert models.calls == 1 and waits == []
 
 
+
+def test_gemini_wrong_model_or_no_access_is_a_message():
+    from google.genai import errors
+    from chatbot.census_chat import GeminiUnavailable
+    for code in (403, 404):
+        gone = errors.ClientError(code, {"error": {"code": code, "message": "Publisher model not found",
+                                                   "status": "NOT_FOUND"}})
+        call, models, waits = _fake_gemini([gone])
+        try:
+            call("hi"); raise AssertionError("should have raised")
+        except GeminiUnavailable as e:
+            assert f"({code}: Publisher model not found)" in str(e) and "GEMINI_MODEL" in str(e)
+            assert models.calls == 1 and waits == []
+
 GEMINI_ENV = ("GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GEMINI_API_KEY", "GEMINI_MODEL")
 
 

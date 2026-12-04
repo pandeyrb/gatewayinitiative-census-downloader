@@ -223,8 +223,8 @@ every row; Gemini then writes a one-to-three-sentence answer from the returned r
 vector database, and the model never writes SQL.
 
 Give it Gemini access in `.env`. **Use the team's Vertex AI project** (ask for the
-service-account key file from the project owner): it isn't limited like a free-tier API key, which hits Gemini's rate limit
-after a few questions.
+service-account key file from the project owner): it bills the team's project instead of a free-tier quota. A free-tier key ran
+into Gemini's rate limit during a 32-question evaluation.
 
 1. Save the key file **outside this repo** (it grants access to the Google Cloud project; never commit,
    email or share it).

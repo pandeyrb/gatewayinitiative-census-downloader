@@ -49,6 +49,10 @@ def load_db(city: str, topic: str, year: int, outputs: Path = ROOT / "outputs"):
     # prefer the Census API labels the downloader caches, keep the YAML label otherwise.
     official = official_labels(outputs, codebook["dataset"].iloc[0], year)
     codebook["label"] = [official.get(c, l) for c, l in zip(codebook["variable_code"], codebook["label"])]
+    # Each table counts one universe (people, households, ...). Showing it stops the model picking
+    # a people count for a households question.
+    universes = table_universes(outputs, codebook["dataset"].iloc[0], year)
+    codebook["universe"] = [universes.get(table(c), "") for c in codebook["variable_code"]]
     labels = codebook.set_index("variable_code")[["label", "sub_theme"]]
     frames = []
     for level in GEO_LEVELS:
@@ -83,12 +87,29 @@ def official_labels(outputs: Path, dataset: str, year: int) -> dict:
     return out
 
 
+def table_universes(outputs: Path, dataset: str, year: int) -> dict:
+    """table id -> universe ("Households", "Total population", ...) from Census groups.json.
+
+    Uses the downloader's cache (outputs/cache/groups_{year}_{dataset}.json), fetching it once if
+    missing. Offline with no cache: returns {} and the prompt simply has no universe column values.
+    """
+    from downloader.table_browser import fetch_groups
+    try:
+        groups = fetch_groups(year, dataset, cache_dir=outputs / "cache")
+    except Exception:
+        return {}
+    # The API spells this key "universe " (trailing space); accept both spellings.
+    return {g["name"]: (g.get("universe") or g.get("universe ") or "").strip() for g in groups}
+
+
 # ---------------------------------------------------------------------------
 # Step 1-2: question -> validated filters
 # ---------------------------------------------------------------------------
 
 PARSE_PROMPT = """You turn a question about US Census ACS data for {city} ({year}) into JSON filters.
-Pick variable codes ONLY from this codebook (code | sub-theme | label):
+Pick variable codes ONLY from this codebook (code | sub-theme | universe | label).
+The universe says what a table counts. Match it to the question: a question about households needs
+a variable whose universe is Households; a question about people needs a population universe.
 {codebook}
 
 Return only JSON with these keys:
@@ -99,21 +120,30 @@ Return only JSON with these keys:
   "top_n": integer or null
   "denominator": when the user asks for a share, percent, proportion or rate: the code of the
       matching total from the SAME table (usually that table's _001E "Total" row), else null
+  "aggregate": "sum" when the answer is the total of several variables (e.g. all age groups 65 and
+      over, male and female), else null. Sums are computed exactly; never ask the answer step to add.
   "unanswerable": true if no codebook variable fits, else false
+  "suggest_topic": when unanswerable, the topic from this list most likely to cover the question
+      (if several fit, prefer one marked [downloaded]), else null:
+{topics}
 Default geo_level to "place" unless the question is about neighborhoods, tracts or block groups.
 
 Question: {question}"""
 
 
-def parse_question(question: str, codebook: pd.DataFrame, city: str, year: int, llm) -> dict:
-    lines = "\n".join(f"{r.variable_code} | {r.sub_theme} | {r.label}" for r in codebook.itertuples())
-    raw = llm(PARSE_PROMPT.format(city=city, year=year, codebook=lines,
+def parse_question(question: str, codebook: pd.DataFrame, city: str, year: int, llm,
+                   topics: dict | None = None) -> dict:
+    lines = "\n".join(f"{r.variable_code} | {r.sub_theme} | {r.universe} | {r.label}"
+                      for r in codebook.itertuples())
+    topics = topics or {}
+    catalog = "\n".join(f"      {t}: {about}" for t, about in topics.items()) or "      (none)"
+    raw = llm(PARSE_PROMPT.format(city=city, year=year, codebook=lines, topics=catalog,
                                   max_vars=MAX_VARS, question=question))
-    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip())
-    return validate_filters(json.loads(raw), codebook)
+    raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip())
+    return validate_filters(json.loads(raw), codebook, topics)
 
 
-def validate_filters(f: dict, codebook: pd.DataFrame) -> dict:
+def validate_filters(f: dict, codebook: pd.DataFrame, topics=()) -> dict:
     """Keep only values the codebook and schema allow; this is the trust boundary."""
     known = set(codebook["variable_code"])
     codes = [c for c in f.get("variable_codes") or [] if c in known][:MAX_VARS]
@@ -124,11 +154,33 @@ def validate_filters(f: dict, codebook: pd.DataFrame) -> dict:
     geoids = [str(g) for g in f.get("geoids") or []][:50]
     den = f.get("denominator")
     # A share is only meaningful against a total from the same table (same universe).
-    if den not in known or not codes or table(den) != table(codes[0]) or den == codes[0]:
+    if den not in known or not codes or table(den) != table(codes[0]) or den in codes:
         den = None
+    # Summing only makes sense for 2+ variables of one table (same universe, no double counting
+    # across tables).
+    agg = "sum" if (f.get("aggregate") == "sum" and len(codes) > 1
+                    and len({table(c) for c in codes}) == 1) else None
     return {"variable_codes": codes, "geo_level": level, "geoids": geoids, "order": order,
-            "top_n": top_n, "denominator": den,
-            "unanswerable": bool(f.get("unanswerable")) or not codes}
+            "top_n": top_n, "denominator": den, "aggregate": agg,
+            "unanswerable": bool(f.get("unanswerable")) or not codes,
+            "suggest_topic": f.get("suggest_topic") if f.get("suggest_topic") in topics else None}
+
+
+def topic_catalog(exclude: str, config_dir: Path = ROOT / "config" / "topics",
+                  downloaded: set = frozenset()) -> dict:
+    """Other topic slugs -> the group labels they cover, so a miss can point to the right topic.
+
+    Topics whose CSVs are already downloaded are marked, so the model prefers one it can answer from.
+    """
+    import yaml
+    out = {}
+    for path in sorted(config_dir.glob("*.yaml")):
+        if path.stem == exclude:
+            continue
+        groups = (yaml.safe_load(path.read_text()) or {}).get("variable_groups") or {}
+        mark = "[downloaded] " if path.stem in downloaded else ""
+        out[path.stem] = mark + "; ".join(str(g.get("label", k)) for k, g in groups.items())[:300]
+    return out
 
 
 def table(code: str) -> str:
@@ -142,18 +194,35 @@ def table(code: str) -> str:
 def run_query(con, f: dict) -> pd.DataFrame:
     """Requested rows, plus pct = 100 * value / denominator for same-table variables."""
     codes, den, level = f["variable_codes"], f["denominator"], f["geo_level"]
-    wanted = codes + ([den] if den else [])
     key = "pct" if den else "value"
-    sql = [
-        "WITH d AS (SELECT GEOID, value AS den FROM obs WHERE geo_level = ? AND variable_code = ?),",
-        "scored AS (SELECT o.geo_level, o.GEOID, o.NAME, o.variable_code, o.label, o.value,",
-        "  CASE WHEN split_part(o.variable_code, '_', 1) = ? AND o.variable_code <> ?",
-        "       THEN round(100 * o.value / nullif(d.den, 0), 1) END AS pct",
-        "  FROM obs o LEFT JOIN d USING (GEOID)",
-        f"  WHERE o.geo_level = ? AND o.variable_code IN ({','.join('?' * len(wanted))}))",
-        "SELECT * FROM scored WHERE TRUE",
-    ]
-    params: list = [level, den, table(den) if den else None, den, level, *wanted]
+    marks = ",".join("?" * len(codes))
+    if f.get("aggregate") == "sum":
+        # One SUM row per area. If any part is suppressed (NULL) the total is NULL, not an undercount.
+        rank_code = "SUM"
+        sql = [
+            "WITH d AS (SELECT GEOID, value AS den FROM obs WHERE geo_level = ? AND variable_code = ?),",
+            "s AS (SELECT geo_level, GEOID, NAME, 'SUM' AS variable_code,",
+            "  'Total of: ' || string_agg(label, '; ' ORDER BY variable_code) AS label,",
+            "  CASE WHEN count(value) = count(*) THEN sum(value) END AS value",
+            f"  FROM obs WHERE geo_level = ? AND variable_code IN ({marks}) GROUP BY geo_level, GEOID, NAME),",
+            "scored AS (SELECT s.*, round(100 * s.value / nullif(d.den, 0), 1) AS pct",
+            "  FROM s LEFT JOIN d USING (GEOID))",
+            "SELECT * FROM scored WHERE TRUE",
+        ]
+        params: list = [level, den, level, *codes]
+    else:
+        rank_code = codes[0]
+        wanted = codes + ([den] if den else [])
+        sql = [
+            "WITH d AS (SELECT GEOID, value AS den FROM obs WHERE geo_level = ? AND variable_code = ?),",
+            "scored AS (SELECT o.geo_level, o.GEOID, o.NAME, o.variable_code, o.label, o.value,",
+            "  CASE WHEN split_part(o.variable_code, '_', 1) = ? AND o.variable_code <> ?",
+            "       THEN round(100 * o.value / nullif(d.den, 0), 1) END AS pct",
+            "  FROM obs o LEFT JOIN d USING (GEOID)",
+            f"  WHERE o.geo_level = ? AND o.variable_code IN ({','.join('?' * len(wanted))}))",
+            "SELECT * FROM scored WHERE TRUE",
+        ]
+        params = [level, den, table(den) if den else None, den, level, *wanted]
     if f["geoids"]:
         # A bare tract number like "2503" or "2503.01" matches the GEOID or appears in NAME.
         sql.append("AND (" + " OR ".join(["GEOID = ? OR NAME ILIKE ?"] * len(f["geoids"])) + ")")
@@ -166,9 +235,9 @@ def run_query(con, f: dict) -> pd.DataFrame:
         direction = "DESC" if f["order"] == "desc" else "ASC"
         sql.append(f"AND GEOID IN (SELECT GEOID FROM scored WHERE variable_code = ? AND {key} IS NOT NULL "
                    f"ORDER BY {key} {direction} LIMIT ?)")
-        params += [codes[0], f["top_n"] or 5]
+        params += [rank_code, f["top_n"] or 5]
         order = f"CASE WHEN variable_code = ? THEN 0 ELSE 1 END, {key} {direction}, "
-        params.append(codes[0])
+        params.append(rank_code)
     sql.append(f"ORDER BY {order}GEOID, variable_code LIMIT ?")
     params.append(MAX_ROWS * MAX_VARS)
     return con.execute(" ".join(sql), params).df()
@@ -192,7 +261,8 @@ Question: {question}
 These rows are the complete, already-filtered result of: {scope}
 
 Rows (geo_level, GEOID, NAME, variable_code, label, value, pct). pct is value as a percent of the
-denominator row, computed exactly; quote it rather than recomputing:
+denominator row, computed exactly; quote it rather than recomputing. A SUM row is the exact total
+of the variables named in its label: quote its value, never add numbers yourself:
 {rows}"""
 
 
@@ -201,12 +271,15 @@ def describe(f: dict) -> str:
     s = f"variables {', '.join(f['variable_codes'])} at {f['geo_level']} level"
     if f["geoids"]:
         s += f", limited to {', '.join(f['geoids'])}"
+    if f.get("aggregate") == "sum":
+        s += "; summed into one SUM row per area (exact total)"
     if f["denominator"]:
         s += f"; pct = % of {f['denominator']}"
     if f["order"]:
         word = "highest" if f["order"] == "desc" else "lowest"
         by = "pct of " if f["denominator"] else ""
-        s += f"; the {f['top_n'] or 5} areas with the {word} {by}{f['variable_codes'][0]} out of all areas, sorted"
+        what = "SUM" if f.get("aggregate") == "sum" else f["variable_codes"][0]
+        s += f"; the {f['top_n'] or 5} areas with the {word} {by}{what} out of all areas, sorted"
     return s
 
 
@@ -220,29 +293,83 @@ def for_prompt(rows: pd.DataFrame) -> str:
 
 
 def ask(question: str, city: str = "lawrence", topic: str = "demographics", year: int = 2022,
-        llm=None, outputs: Path = ROOT / "outputs") -> dict:
+        llm=None, outputs: Path = ROOT / "outputs", _hop: bool = True) -> dict:
     llm = llm or gemini()
     con, codebook = load_db(city, topic, year, outputs)
-    filters = parse_question(question, codebook, city, year, llm)
+    have = {d.name for d in (outputs / city).iterdir() if (d / str(year) / "place.csv").exists()}
+    filters = parse_question(question, codebook, city, year, llm, topic_catalog(topic, downloaded=have))
     if filters["unanswerable"]:
-        return {"filters": filters, "rows": 0,
-                "answer": f"The {topic} data doesn't cover that question."}
+        other = filters["suggest_topic"]
+        if other and _hop and (outputs / city / other / str(year) / "place.csv").exists():
+            return ask(question, city, other, year, llm, outputs, _hop=False)  # one hop only
+        answer = f"The {topic} data doesn't cover that question."
+        if other:
+            answer += (f" It's likely in the '{other}' topic. Download it with "
+                       f"`python main.py --city {city} --topic {other} --year {year} --geo all`, "
+                       f"then ask again (add `--topic {other}` to ask it directly).")
+        return {"filters": filters, "rows": 0, "topic": topic, "answer": answer}
     rows = run_query(con, filters)
     answer = llm(ANSWER_PROMPT.format(year=year, city=city, question=question,
                                       scope=describe(filters), rows=for_prompt(rows)))
-    return {"filters": filters, "rows": len(rows), "answer": answer.strip()}
+    return {"filters": filters, "rows": len(rows), "topic": topic, "answer": (answer or "").strip()}
 
 
-def gemini():
-    """Return a prompt -> text function backed by Gemini (key from GEMINI_API_KEY or .env)."""
+def _net_errors() -> tuple:
+    """Connection/timeout errors of whichever HTTP library the Gemini SDK uses (httpx2 or httpx)."""
+    import importlib
+    out = []
+    for name in ("httpx2", "httpx"):
+        try:
+            out.append(importlib.import_module(name).TransportError)
+        except (ImportError, AttributeError):
+            pass
+    return tuple(out)
+
+
+class GeminiUnavailable(RuntimeError):
+    """Gemini kept failing (overloaded, rate limited or unreachable) after our retries."""
+
+
+RETRY_WAITS = (3, 8, 15)  # seconds between attempts; 4 attempts in all
+
+
+def gemini(waits=RETRY_WAITS, sleep=None):
+    """Return a prompt -> text function backed by Gemini (key from GEMINI_API_KEY or .env).
+
+    Overload (503), rate-limit (429) and connection errors are retried a few times with a message
+    on stderr. The SDK's own retries are off: they wait silently, which looks like a hang.
+    """
+    import sys
+    import time
+
     from dotenv import load_dotenv
     from google import genai
-    from google.genai import types
+    from google.genai import errors, types
 
     load_dotenv(ROOT / ".env")
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    key = os.getenv("GEMINI_API_KEY")
+    if not key:
+        raise GeminiUnavailable("GEMINI_API_KEY is not set (add it to .env).")
+    client = genai.Client(api_key=key, http_options=types.HttpOptions(
+        retry_options=types.HttpRetryOptions(attempts=1)))
     cfg = types.GenerateContentConfig(temperature=0)
-    return lambda prompt: client.models.generate_content(model=MODEL, contents=prompt, config=cfg).text
+    sleep = sleep or time.sleep
+
+    def call(prompt):
+        for i, wait in enumerate((*waits, None)):
+            try:
+                return client.models.generate_content(model=MODEL, contents=prompt, config=cfg).text
+            except (errors.APIError, *_net_errors()) as e:
+                code = getattr(e, "code", None)
+                transient = code in (429, 500, 503, 504) or not isinstance(e, errors.APIError)
+                if not transient:
+                    raise
+                why = {429: "rate limit reached", 503: "overloaded"}.get(code, "not responding")
+                if wait is None:
+                    raise GeminiUnavailable(f"Gemini is {why} right now; please try again in a minute.") from e
+                print(f"Gemini is {why}; retrying in {wait}s ({i + 1}/{len(waits)})…", file=sys.stderr)
+                sleep(wait)
+    return call
 
 
 def main() -> None:
@@ -253,7 +380,10 @@ def main() -> None:
     p.add_argument("--year", type=int, default=2022)
     p.add_argument("--show-filters", action="store_true")
     a = p.parse_args()
-    result = ask(a.question, a.city, a.topic, a.year)
+    try:
+        result = ask(a.question, a.city, a.topic, a.year)
+    except GeminiUnavailable as e:
+        raise SystemExit(f"Sorry, no answer: {e}")
     if a.show_filters:
         print(json.dumps(result["filters"], indent=2), f"\n({result['rows']} rows)\n")
     print(result["answer"])

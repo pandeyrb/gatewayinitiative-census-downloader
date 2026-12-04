@@ -182,9 +182,10 @@ ANSWER_PROMPT = """Answer the question using ONLY these ACS {year} 5-year estima
 Answer the way a helpful librarian would, in 1-3 plain sentences, starting with the answer itself
 (no greeting),
 e.g. "The total population of Lawrence is 88,067." No headings, no "Label:"/"Geography:" lines,
-no variable codes or GEOIDs. Use a short numbered list only when ranking several areas.
-Copy each number exactly as given (keep the commas), call tracts by number ("Census tract 2502"),
-and say plainly if the rows do not answer the question. Blank means suppressed or not available.
+no variable codes or GEOIDs. For a single tract say "Census tract 2502". When several areas are
+listed, say "census tracts" once and then give only the numbers, in rank order, e.g.
+"The census tracts with the highest share of non-citizens are 2505 (41.7%), 2516 (33.9%) and
+2503 (31.6%)." Copy each number exactly as given (keep the commas), and say plainly if the rows do not answer the question. Blank means suppressed or not available.
 
 Question: {question}
 

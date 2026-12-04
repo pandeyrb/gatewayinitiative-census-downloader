@@ -72,14 +72,15 @@ def test_validation_drops_unknown_codes_and_bad_values():
                           "denominator": AGE}, cb)  # a total from another table is dropped
     assert f == {"variable_codes": [POP], "geo_level": "place", "geoids": [], "order": None,
                  "top_n": 60, "denominator": None, "aggregate": None, "unanswerable": False,
-                 "suggest_topic": None}
+                 "combination": False}
 
 
 def test_unanswerable_skips_query_and_second_call():
     out, seen = make_outputs(), []
     r = ask("crime rate?", city="testcity", outputs=out,
             llm=fake_llm({"variable_codes": ["B99999_001E"]}, seen))
-    assert r["rows"] == 0 and len(seen) == 1 and "doesn't cover" in r["answer"]
+    # parse + the topic-routing call ("ANSWER" isn't a topic, so no hop); no answer call
+    assert r["rows"] == 0 and len(seen) == 2 and "doesn't cover" in r["answer"]
 
 
 def test_cached_census_label_overrides_wrong_codebook_label():
@@ -210,38 +211,60 @@ def add_topic(out: Path, topic: str) -> None:
     shutil.copytree(out / "testcity" / "demographics", out / "testcity" / topic)
 
 
+MISS = {"variable_codes": [], "unanswerable": True}
+
+
 def test_miss_points_to_topic_with_download_command():
-    llm = scripted({"variable_codes": [], "unanswerable": True, "suggest_topic": "economic"})
+    llm = scripted(MISS, "economic")
     r = ask("unemployment rate", city="testcity", outputs=make_outputs(), llm=llm)
     assert "'economic' topic" in r["answer"] and "--topic economic --year 2022" in r["answer"]
-    assert "economic:" in llm.seen[0]  # the parser was shown the other topics
+    assert "economic:" in llm.seen[1] and "economic:" not in llm.seen[0]  # only the router sees topics
 
 
 def test_miss_answers_from_downloaded_topic_once():
     out = make_outputs(); add_topic(out, "economic")
-    llm = scripted({"variable_codes": [], "unanswerable": True, "suggest_topic": "economic"},
-                   {"variable_codes": [POP], "geo_level": "place"}, "FROM ECONOMIC")
+    llm = scripted(MISS, "economic", {"variable_codes": [POP], "geo_level": "place"}, "FROM ECONOMIC")
     r = ask("unemployment rate", city="testcity", outputs=out, llm=llm)
     assert r["topic"] == "economic" and r["answer"] == "FROM ECONOMIC"
 
 
-def test_downloaded_topics_are_marked_for_the_parser():
+def test_downloaded_topics_are_marked_for_the_router():
     out = make_outputs(); add_topic(out, "economic")
-    llm = scripted({"variable_codes": [POP]}, "A")
+    llm = scripted(MISS, "none")
     ask("q", city="testcity", outputs=out, llm=llm)
-    assert "economic: [downloaded]" in llm.seen[0] and "employment: [downloaded]" not in llm.seen[0]
+    assert "economic: [downloaded]" in llm.seen[1] and "employment: [downloaded]" not in llm.seen[1]
+
+
+def test_router_sees_every_table_of_a_topic():
+    from chatbot.census_chat import topic_catalog
+    lang = topic_catalog("demographics")["language"]
+    assert "Poverty Status" in lang and "Educational Attainment" in lang  # 5th and 6th tables
+
+
+def test_answered_question_makes_no_routing_call():
+    llm = scripted({"variable_codes": [POP]}, "A")
+    ask("q", city="testcity", outputs=make_outputs(), llm=llm)
+    assert len(llm.seen) == 2 and "Reply with the topic name" not in "".join(llm.seen)
+
+
+def test_router_reply_is_normalised_but_must_name_a_topic():
+    from chatbot.census_chat import route_topic
+    topics = {"economic": "x", "income_poverty": "y"}
+    assert route_topic("q", "c", "t", topics, lambda p: " `Economic`.\n") == "economic"
+    assert route_topic("q", "c", "t", topics, lambda p: "income_poverty") == "income_poverty"
+    assert route_topic("q", "c", "t", topics, lambda p: "economic and income_poverty") is None
+    assert route_topic("q", "c", "t", {}, lambda p: 1 / 0) is None  # no topics: no call
 
 
 def test_hop_cannot_loop():
     out = make_outputs(); add_topic(out, "economic")
-    miss = lambda t: {"variable_codes": [], "unanswerable": True, "suggest_topic": t}
-    llm = scripted(miss("economic"), miss("demographics"))
+    llm = scripted(MISS, "economic", MISS)  # no second routing call after the hop
     r = ask("weather?", city="testcity", outputs=out, llm=llm)
-    assert len(llm.seen) == 2 and r["topic"] == "economic" and "doesn't cover" in r["answer"]
+    assert len(llm.seen) == 3 and r["topic"] == "economic" and "doesn't cover" in r["answer"]
 
 
 def test_unknown_suggested_topic_is_dropped():
-    llm = scripted({"variable_codes": [], "unanswerable": True, "suggest_topic": "../../etc"})
+    llm = scripted(MISS, "../../etc")
     r = ask("x", city="testcity", outputs=make_outputs(), llm=llm)
     assert r["filters"]["suggest_topic"] is None and r["answer"] == "The demographics data doesn't cover that question."
 
@@ -260,11 +283,53 @@ def test_unreadable_parse_reply_is_a_clear_error():
         assert "unreadable" in str(e)
 
 
+def test_combination_not_published_is_declined_with_the_published_ones():
+    out = make_outputs(); add_topic(out, "language")
+    miss = {"variable_codes": [], "unanswerable": True, "combination": True}
+    llm = scripted(miss, "language", miss)
+    r = ask("How many Spanish-speaking women live here?", city="testcity", outputs=out, llm=llm)
+    assert r["topic"] == "language" and len(llm.seen) == 3  # parse, route, parse; no answer call
+    assert "not available" in r["answer"] and "\n- Age by Language Spoken at Home" in r["answer"]  # one per line
+    assert not any(ch.isdigit() for ch in r["answer"].split("Combinations")[0])
+
+
+def test_combination_without_crosstables_still_declines():
+    llm = scripted({"variable_codes": [], "unanswerable": True, "combination": True}, "none")
+    r = ask("women over 65 who speak Spanish", city="testcity", topic="economic_test",
+            outputs=_with_topic("economic_test"), llm=llm)
+    assert r["answer"].startswith("The Census doesn't publish") and "Combinations" not in r["answer"]
+
+
+def test_combination_flag_must_be_true_not_truthy():
+    _, cb = load_db("testcity", "demographics", 2022, make_outputs())
+    assert validate_filters({"variable_codes": [POP], "combination": "yes"}, cb)["combination"] is False
+
+
+def test_topic_mid_download_is_not_used():
+    out = make_outputs(); add_topic(out, "economic")
+    (out / "codebooks" / "economic_codebook.csv").unlink()  # CSVs written, codebook not yet
+    llm = scripted(MISS, "economic")
+    r = ask("unemployment rate", city="testcity", outputs=out, llm=llm)
+    assert len(llm.seen) == 2 and "Download it with" in r["answer"]
+    assert "economic: [downloaded]" not in llm.seen[1]
+
+
+def test_result_carries_the_rows():
+    r = ask("pop", city="testcity", outputs=make_outputs(), llm=scripted({"variable_codes": [POP]}, "A"))
+    assert list(r["data"].variable_code) == [POP] and r["rows"] == 1
+
+
+def _with_topic(name: str) -> Path:
+    out = make_outputs(); add_topic(out, name)
+    return out
+
+
 class _FakeModels:
     def __init__(self, failures):
         self.failures, self.calls = list(failures), 0
     def generate_content(self, **kw):
         self.calls += 1
+        self.model = kw["model"]
         if self.failures:
             raise self.failures.pop(0)
         return type("R", (), {"text": "OK"})()
@@ -317,6 +382,70 @@ def test_gemini_does_not_retry_a_bad_request():
         call("hi"); raise AssertionError("should have raised")
     except errors.ClientError:
         assert models.calls == 1 and waits == []
+
+
+GEMINI_ENV = ("GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GEMINI_API_KEY", "GEMINI_MODEL")
+
+
+def _backend(env: dict, failures=()):
+    """Build cc.gemini() under exactly `env` (no repo .env) with a fake Client; return the Client
+    kwargs, the call function and the fake models, or the GeminiUnavailable raised while building."""
+    import os
+    import dotenv
+    from google import genai
+    from chatbot import census_chat as cc
+    saved = {k: os.environ.pop(k, None) for k in GEMINI_ENV}
+    real_client, real_load = genai.Client, dotenv.load_dotenv
+    models, seen = _FakeModels(failures), {}
+    genai.Client = lambda **kw: seen.update(kw) or type("C", (), {"models": models})()
+    dotenv.load_dotenv = lambda *a, **k: None
+    os.environ.update(env)
+    try:
+        return seen, cc.gemini(waits=(1,), sleep=lambda s: None), models
+    except cc.GeminiUnavailable as e:
+        return seen, e, models
+    finally:
+        genai.Client, dotenv.load_dotenv = real_client, real_load
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+
+def test_vertex_project_uses_vertex_ai_and_its_model():
+    seen, call, models = _backend({"GOOGLE_CLOUD_PROJECT": "proj", "GEMINI_API_KEY": "k"})
+    assert seen["vertexai"] is True and seen["project"] == "proj" and seen["location"] == "us-central1"
+    assert "api_key" not in seen  # the project wins over a free-tier key
+    assert call("hi") == "OK" and models.model == "gemini-2.5-flash"
+
+
+def test_vertex_location_and_model_can_be_set():
+    seen, call, models = _backend({"GOOGLE_CLOUD_PROJECT": "proj", "GOOGLE_CLOUD_LOCATION": "europe-west4",
+                                   "GEMINI_MODEL": "gemini-x"})
+    call("hi")
+    assert seen["location"] == "europe-west4" and models.model == "gemini-x"
+
+
+def test_api_key_without_project_keeps_its_model():
+    seen, call, models = _backend({"GEMINI_API_KEY": "k"})
+    call("hi")
+    assert seen["api_key"] == "k" and not seen.get("vertexai") and models.model == "gemini-3.5-flash-lite"
+
+
+def test_no_credentials_is_a_clear_error():
+    seen, err, _ = _backend({})
+    assert not seen and "GOOGLE_CLOUD_PROJECT" in str(err) and "GEMINI_API_KEY" in str(err)
+
+
+def test_bad_service_account_key_is_a_clear_error_not_retried():
+    from google.auth.exceptions import DefaultCredentialsError
+    from chatbot.census_chat import GeminiUnavailable
+    _, call, models = _backend({"GOOGLE_CLOUD_PROJECT": "proj"},
+                               [DefaultCredentialsError("File /x/key.json was not found.")])
+    try:
+        call("hi"); raise AssertionError("should have raised")
+    except GeminiUnavailable as e:
+        assert "GOOGLE_APPLICATION_CREDENTIALS" in str(e) and "/x/key.json" in str(e) and models.calls == 1
 
 
 if __name__ == "__main__":

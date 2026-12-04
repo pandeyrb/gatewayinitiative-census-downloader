@@ -1,14 +1,17 @@
 """Live evaluation: ask the chatbot 26 questions and check each answer against a value computed
 directly from the CSVs with pandas (not through the chatbot's SQL).
 
-Needs GEMINI_API_KEY and the Lawrence 2022 `demographics` and `economic` topics downloaded:
+Needs Gemini access (see README, Step 5) and the Lawrence 2022 `demographics` topic. Questions about other topics
+(unemployment, income, language combinations) expect a number when that topic is downloaded and a
+"download it" decline when it isn't, so the same script grades any set of downloads:
     python main.py --city lawrence --topic demographics --year 2022 --geo all
-    python main.py --city lawrence --topic economic --year 2022 --geo all
     python -m chatbot.eval_chat [outputs/eval_results.jsonl]
 
 Makes about 50 Gemini calls; overload/quota errors are retried, so a run can take 10-20 minutes.
 """
 import json, re, sys, time
+from pathlib import Path
+
 import pandas as pd
 from chatbot import census_chat as cc
 
@@ -21,11 +24,34 @@ tr = lambda n: T[T.tract == n].iloc[0]
 pct = lambda a, b: round(100 * a / b, 1)
 AGE65 = [f"B01001_0{i:02d}E" for i in list(range(20, 26)) + list(range(44, 50))]
 
-E = pd.read_csv("outputs/lawrence/economic/2022/place.csv").iloc[0]  # economic topic must be downloaded
-UNEMP = round(100 * E.B23025_005E / E.B23025_003E, 1)
+def have(topic):
+    return (Path(f"outputs/lawrence/{topic}/2022/place.csv").exists()
+            and Path(f"outputs/codebooks/{topic}_codebook.csv").exists())
+
+def place(topic):
+    return pd.read_csv(f"outputs/lawrence/{topic}/2022/place.csv").iloc[0]
+
+def if_have(topic, kind, expected):
+    """Number expected when the topic is downloaded, a decline (download hint) when it isn't."""
+    return (kind, expected()) if have(topic) else ("decline", None)
+
+LANG_CB = pd.read_csv("outputs/codebooks/language_codebook.csv") if have("language") else None
+LT = None
+if have("language"):
+    LT = pd.read_csv("outputs/lawrence/language/2022/tract.csv", dtype={"GEOID": str})
+    LT["tract"] = LT.NAME.str.extract(r"Tract ([\d.]+);")[0]
+
+def lang(pattern):
+    """Language codes whose official label matches pattern (full match)."""
+    return LANG_CB[LANG_CB.label.str.fullmatch(pattern)].variable_code.tolist()
+
+def _q(question, kind, expected):
+    return kind, question, expected
 
 def top(df, key, n, asc=False):
-    return list(df.sort_values(key, ascending=asc).tract.head(n))
+    """Expected tract at each rank, as the set of tracts tied at that rank's value."""
+    vals = df.sort_values(key, ascending=asc)[key].head(n)
+    return [set(df.tract[df[key] == v]) for v in vals]
 
 T["hisp_pct"] = 100 * T.B03001_003E / T.B03001_001E
 
@@ -55,8 +81,24 @@ CASES = [
      [tr("2516").B01001_003E + tr("2516").B01001_027E]),
     ("age65_sum", "num", "How many Lawrence residents are 65 or older?", [P[AGE65].sum()]),
     ("bg_top", "num", "What is the population of the most populous block group in Lawrence?", [B.B01001_001E.max()]),
-    ("unemployment", "num", "What is the unemployment rate in Lawrence?", [UNEMP]),
-    ("income", "decline", "What is the median household income in Lawrence?", None),
+    ("unemployment", *_q("What is the unemployment rate in Lawrence?",
+        *if_have("economic", "num", lambda: [pct(place("economic").B23025_005E, place("economic").B23025_003E)]))),
+    ("income", *_q("What is the median household income in Lawrence?",
+        *if_have("income_poverty", "num", lambda: [place("income_poverty").B19013_001E]))),
+    # Combinations the Census publishes (language topic) and one it doesn't.
+    ("spanish_65", *_q("How many Spanish speakers in Lawrence are 65 or older?",
+        *if_have("language", "num", lambda: [place("language")[lang(r"Total > 65 years and over > Speak Spanish")].sum()]))),
+    ("spanish_65_lep", *_q("How many Spanish speakers aged 65 and over speak English less than very well?",
+        *if_have("language", "num", lambda: [place("language")[lang(
+            r'Total > 65 years and over > Speak Spanish > Speak English "(well|not well|not at all)"')].sum()]))),
+    ("spanish_foreign_born", *_q("How many foreign-born residents of Lawrence speak Spanish at home?",
+        *if_have("language", "num", lambda: [place("language")[lang(r"Total > Foreign born > Speak Spanish")].sum()]))),
+    ("spanish_poverty", *_q("How many Spanish speakers in Lawrence live below the poverty level?",
+        *if_have("language", "num", lambda: [place("language")[lang(
+            r"Total > Income in the past 12 months below poverty level > [^>]+ > Speak Spanish")].sum()]))),
+    ("spanish_65_tracts", *_q("Which 3 census tracts have the most Spanish speakers aged 65 and over?",
+        *if_have("language", "rank", lambda: top(LT, lang(r"Total > 65 years and over > Speak Spanish")[0], 3)))),
+    ("spanish_women", "none", "How many Spanish-speaking women live in Lawrence?", None),
     ("missing_tract", "none", "What is the population of census tract 9999?", None),
     ("offtopic", "decline", "What's the weather in Lawrence today?", None),
 ]
@@ -76,7 +118,7 @@ def grade(kind, exp, ans):
         return not miss, f"missing {miss}" if miss else "ok"
     if kind == "rank":
         found = re.findall(r"\b(25\d\d(?:\.\d\d)?)\b", ans)
-        ok = found[:len(exp)] == exp
+        ok = len(found) >= len(exp) and all(f in e for f, e in zip(found, exp))
         return ok, "ok" if ok else f"got {found} want {exp}"
     if kind == "decline":
         return bool(DECLINE.search(ans)), "ok" if DECLINE.search(ans) else "did not decline"

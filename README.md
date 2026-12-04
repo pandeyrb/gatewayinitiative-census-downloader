@@ -72,15 +72,19 @@ census_downloader/
 │       ├── commuting.yaml            # Commute mode, travel time, vehicles
 │       ├── employment.yaml           # Employment by sex/age, commute, earnings by sex/education
 │       ├── internet_access.yaml      # Computer & internet subscriptions by income/age
+│       ├── language.yaml             # Language spoken at home by age, nativity, citizenship, poverty, education
 │       └── disability_characteristics.yaml  # S1810 subject table (use --dataset acs/acs5/subject)
 │
 ├── chatbot/
 │   ├── census_chat.py                # Plain-English Q&A over downloaded CSVs (Gemini + DuckDB)
+│   ├── app.py                        # Chat page: streamlit run chatbot/app.py
 │   ├── test_census_chat.py           # Offline tests (fake model, synthetic CSVs)
-│   └── eval_chat.py                  # Live 26-question evaluation against the Lawrence CSVs
+│   ├── test_app.py                   # Offline tests for the chat page (Streamlit AppTest)
+│   └── eval_chat.py                  # Live 32-question evaluation against the Lawrence CSVs
 │
 ├── tests/
-│   └── test_pipeline_failures.py     # Offline downloader failure/exit-code tests
+│   ├── test_pipeline_failures.py     # Offline downloader failure/exit-code tests
+│   └── test_table_shell.py           # Table shells keep only estimate codes (no NAME)
 │
 ├── downloader/
 │   ├── __init__.py
@@ -111,7 +115,7 @@ census_downloader/
 
 ### Step 1 — Pick a topic
 
-Ten curated topic files ship with the tool. Each covers a distinct research domain and can be downloaded independently.
+Eleven curated topic files ship with the tool. Each covers a distinct research domain and can be downloaded independently.
 
 | Topic slug | What it covers | Key Census tables |
 |---|---|---|
@@ -124,12 +128,13 @@ Ten curated topic files ship with the tool. Each covers a distinct research doma
 | `commuting` | Commute mode, travel time, vehicles available | B08301, B08303, B08013, B08201 |
 | `internet_access` | Computer types, internet subscriptions, access by age and income | B28001, B28002, B28004, B28005 |
 | `employment` | Employment status, employment by sex and age, commute mode and time, median earnings by sex and by education | B23025, B23001, B08301, B08303, B20017, B20004 |
+| `language` | Language spoken at home and ability to speak English, crossed with age, nativity, citizenship, poverty status, Hispanic origin, and education/employment | B16004, B16005, B16006, B16008, B16009, B16010 |
 | `disability_characteristics` | Disability prevalence by sex, race, age, and type (hearing/vision/cognitive/ambulatory/self-care/independent living) — counts and percentages | S1810 |
 
 ### Step 2 — Download the data
 
 ```bash
-# Download all topics for Lawrence (runs 10 commands)
+# Download all topics for Lawrence (runs 12 commands)
 python main.py --city lawrence --topic demographics   --year 2022 --geo all
 python main.py --city lawrence --topic income_poverty --year 2022 --geo all
 python main.py --city lawrence --topic education      --year 2022 --geo all
@@ -139,7 +144,10 @@ python main.py --city lawrence --topic employment     --year 2022 --geo all
 python main.py --city lawrence --topic health         --year 2022 --geo all
 python main.py --city lawrence --topic commuting      --year 2022 --geo all
 python main.py --city lawrence --topic internet_access --year 2022 --geo all
-python main.py --city lawrence --topic disability_characteristics --year 2022 --geo all --dataset acs/acs5/subject
+python main.py --city lawrence --topic language       --year 2022 --geo all
+# Subject tables aren't published for block groups, so download place and tract separately:
+python main.py --city lawrence --topic disability_characteristics --year 2022 --geo place --dataset acs/acs5/subject
+python main.py --city lawrence --topic disability_characteristics --year 2022 --geo tract --dataset acs/acs5/subject
 ```
 
 Each command writes four files to `outputs/lawrence/{topic}/2022/`:
@@ -214,11 +222,25 @@ filters (which variables, which areas, sort order, sum, percentage); DuckDB runs
 every row; Gemini then writes a one-to-three-sentence answer from the returned rows only. There is no
 vector database, and the model never writes SQL.
 
-Add a Gemini key to `.env` (get one at <https://aistudio.google.com/apikey>):
+Give it Gemini access in `.env`. **Use the team's Vertex AI project** (ask for the
+service-account key file from the project owner): it isn't limited like a free-tier API key, which hits Gemini's rate limit
+after a few questions.
 
-```
-GEMINI_API_KEY=your_key_here
-```
+1. Save the key file **outside this repo** (it grants access to the Google Cloud project; never commit,
+   email or share it).
+2. Add three lines to `.env`:
+
+   ```
+   GOOGLE_APPLICATION_CREDENTIALS=/full/path/to/the/key.json
+   GOOGLE_CLOUD_PROJECT=the-project-id-you-were-given
+   GOOGLE_CLOUD_LOCATION=us-central1
+   ```
+
+3. Check it: `python -m chatbot.census_chat "What is the total population of Lawrence?"`
+
+Without a Vertex project, a personal key works too (free tier, rate-limited; get one at
+<https://aistudio.google.com/apikey>): `GEMINI_API_KEY=your_key_here`. When both are set, Vertex AI is
+used. Check with the team before runs of thousands of questions.
 
 Then ask (defaults: `--city lawrence --topic demographics --year 2022`):
 
@@ -236,15 +258,34 @@ python -m chatbot.census_chat --show-filters "How many households speak only Eng
 - A question outside the loaded topic is answered from another topic if that topic has been
   downloaded (for example "unemployment rate" from `economic`); otherwise the bot names the topic and
   prints the download command.
+- **Combinations** are answered only where the Census publishes them in one table. With the
+  `language` topic downloaded: "How many Spanish speakers aged 65 and over speak English less than
+  very well?", "How many Spanish speakers live below the poverty level?", "How many foreign-born
+  residents speak Spanish?". The Census publishes no table of language by sex, so "How many
+  Spanish-speaking women live in Lawrence?" gets a plain "not available" plus the list of published
+  combinations. The bot never builds a combination by multiplying or adding separate totals.
 - Gemini overload and rate-limit errors are retried three times, then reported in one line.
-- Set `GEMINI_MODEL` to use another model (default `gemini-3.5-flash-lite`).
+- Set `GEMINI_MODEL` to use another model (default `gemini-2.5-flash` on Vertex AI,
+  `gemini-3.5-flash-lite` with an API key).
+
+#### Chat page
+
+```bash
+streamlit run chatbot/app.py
+```
+
+Open <http://localhost:8501>, type a question or click an example. The sidebar picks the city, year
+and starting topic (only finished downloads are offered). Under each answer, **How this was answered**
+shows the Census rows the numbers came from.
 
 Tests:
 
 ```bash
 python -m chatbot.test_census_chat   # offline, no keys needed
+python -m chatbot.test_app           # offline: the chat page
 python tests/test_pipeline_failures.py
-python -m chatbot.eval_chat           # live: needs GEMINI_API_KEY, demographics + economic downloaded
+python tests/test_table_shell.py
+python -m chatbot.eval_chat           # live: needs Gemini access and demographics; other topics optional
 ```
 
 ---

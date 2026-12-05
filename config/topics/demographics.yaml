@@ -351,6 +351,8 @@ variable_groups:
         label: "Total civilian noninstitutionalized population"
       - code: B18101_002E
         label: "Male"
+      - code: B18101_004E
+        label: "Male: Under 5 years — with a disability"
       - code: B18101_007E
         label: "Male: 5 to 17 years — with a disability"
       - code: B18101_010E
@@ -363,6 +365,8 @@ variable_groups:
         label: "Male: 75 years and over — with a disability"
       - code: B18101_021E
         label: "Female"
+      - code: B18101_023E
+        label: "Female: Under 5 years — with a disability"
       - code: B18101_026E
         label: "Female: 5 to 17 years — with a disability"
       - code: B18101_029E

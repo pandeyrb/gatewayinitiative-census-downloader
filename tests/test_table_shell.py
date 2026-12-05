@@ -47,6 +47,22 @@ def test_validator_shell_skips_name():
         variable_validator.requests.get = real
 
 
+def test_every_census_annotation_code_becomes_missing():
+    """-888888888 ("not applicable", S1810 hearing rows) used to reach the CSVs as a number."""
+    from downloader.census_client import CensusClient
+
+    class Resp:
+        def json(self):
+            return [["NAME", "S1810_C01_019E", "B01001_001E", "tract"],
+                    ["Tract 1", "-888888888", "-666666666", "250100"],
+                    ["Tract 2", "-999999999", "0", "250200"],
+                    ["Tract 3", "-222222222", "88067", "250300"]]
+    df = CensusClient._parse_response(Resp())
+    assert df["S1810_C01_019E"].isna().all()
+    assert df["B01001_001E"].isna().tolist() == [True, False, False] and df["B01001_001E"].iloc[2] == 88067
+    assert df["tract"].tolist() == ["250100", "250200", "250300"]
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

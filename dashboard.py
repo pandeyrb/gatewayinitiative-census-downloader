@@ -122,15 +122,15 @@ INCOME_BANDS = [
     ("B19001_017E", "$200k+"),
 ]
 
+# C17002, not B17002: the income_poverty topic downloads C17002 (B17002 was never downloaded).
 POVERTY_DEPTH_BANDS = [
-    ("B17002_002E", "< 0.50 (deep poverty)"),
-    ("B17002_003E", "0.50–0.99 (below poverty)"),
-    ("B17002_004E", "1.00–1.24"),
-    ("B17002_005E", "1.25–1.49"),
-    ("B17002_006E", "1.50–1.74"),
-    ("B17002_007E", "1.75–1.84"),
-    ("B17002_008E", "1.85–1.99"),
-    ("B17002_009E", "2.00+ (200% of poverty)"),
+    ("C17002_002E", "< 0.50 (deep poverty)"),
+    ("C17002_003E", "0.50–0.99 (below poverty)"),
+    ("C17002_004E", "1.00–1.24"),
+    ("C17002_005E", "1.25–1.49"),
+    ("C17002_006E", "1.50–1.84"),
+    ("C17002_007E", "1.85–1.99"),
+    ("C17002_008E", "2.00+ (200% of poverty)"),
 ]
 
 RENT_BURDEN_BANDS = [
@@ -184,13 +184,29 @@ ATTAINMENT_BANDS = [
     ("B15003_025E", "Doctorate"),
 ]
 
+# (male code, female code, label): C24010 splits every occupation group by sex.
 OCCUPATION_GROUPS = [
-    ("C24010_003E", "Mgmt / Business / Science / Arts"),
-    ("C24010_019E", "Service"),
-    ("C24010_027E", "Sales & Office"),
-    ("C24010_030E", "Natural Resources / Construction"),
-    ("C24010_034E", "Production / Transportation"),
+    ("C24010_003E", "C24010_039E", "Mgmt / Business / Science / Arts"),
+    ("C24010_019E", "C24010_055E", "Service"),
+    ("C24010_027E", "C24010_063E", "Sales & Office"),
+    ("C24010_030E", "C24010_066E", "Natural Resources / Construction"),
+    ("C24010_034E", "C24010_070E", "Production / Transportation"),
 ]
+
+# People with a disability: every "With a disability" row of B18101, by sex and age.
+DISABILITY_CODES = ["B18101_004E", "B18101_007E", "B18101_010E", "B18101_013E", "B18101_016E", "B18101_019E",
+                    "B18101_023E", "B18101_026E", "B18101_029E", "B18101_032E", "B18101_035E", "B18101_038E"]
+
+# B28004 income bands: (label, band totals, "without an Internet subscription" rows).
+INTERNET_BY_INCOME = [
+    ("Income < $20k",     ["B28004_002E", "B28004_006E"], ["B28004_005E", "B28004_009E"]),
+    ("Income $20k–$75k",  ["B28004_010E", "B28004_014E", "B28004_018E"], ["B28004_013E", "B28004_017E", "B28004_021E"]),
+    ("Income $75k+",      ["B28004_022E"], ["B28004_025E"]),
+]
+
+# Medians can't be added up across tracts. shortcut: hand-kept list; add a table when the
+# dashboard starts showing another median.
+MEDIAN_TABLES = ("B01002", "B19013", "B20002", "B20017", "B25031", "B25035", "B25064", "B25077")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -227,15 +243,13 @@ def _is_null(val) -> bool:
         return False
 
 
-def _weighted_mean(df: pd.DataFrame, val_col: str, weight_col: str) -> float | None:
-    if val_col not in df or weight_col not in df:  # column lives in a topic not downloaded
-        return None
-    mask = ~df[val_col].isna() & ~df[weight_col].isna() & (df[val_col] > 0)
-    if mask.sum() == 0:
-        return None
-    w = df.loc[mask, weight_col]
-    v = df.loc[mask, val_col]
-    return float((v * w).sum() / w.sum())
+def _all_tracts(place: pd.DataFrame, tract: pd.DataFrame) -> pd.Series:
+    """Tract totals for the "All tracts" view. Counts add up; medians don't, so they come from the
+    city row, which is exact because Lawrence's 18 tracts make up the whole city."""
+    row = tract.select_dtypes("number").sum()
+    med = [c for c in row.index if c.split("_")[0].startswith(MEDIAN_TABLES) and c in place]
+    row.update(pd.to_numeric(place.iloc[0][med]))
+    return row
 
 
 def _pct(n, d, default="—") -> str:
@@ -363,7 +377,7 @@ def fig_income_dist(row, subtitle) -> go.Figure:
 
 
 def fig_poverty_depth(row, subtitle) -> go.Figure:
-    total = safe(row, "B17002_001E", 1) or 1
+    total = safe(row, "C17002_001E", 1) or 1
     vals = [safe(row, code) for code, _ in POVERTY_DEPTH_BANDS]
     labels = [lbl for _, lbl in POVERTY_DEPTH_BANDS]
     pcts = [v / total * 100 for v in vals]
@@ -462,8 +476,8 @@ def fig_travel_time(row, subtitle) -> go.Figure:
 
 def fig_occupation(row, subtitle) -> go.Figure:
     total = safe(row, "C24010_001E", 1) or 1
-    vals = [safe(row, code) for code, _ in OCCUPATION_GROUPS]
-    labels = [lbl for _, lbl in OCCUPATION_GROUPS]
+    vals = [safe(row, m) + safe(row, f) for m, f, _ in OCCUPATION_GROUPS]
+    labels = [lbl for _, _, lbl in OCCUPATION_GROUPS]
     pcts = [v / total * 100 for v in vals]
     colors = [MULTI_PAL[i % len(MULTI_PAL)] for i in range(len(labels))]
     return fig_hbar(list(labels), list(vals), pcts, f"Occupation (Civilian Employed 16+)  ·  {subtitle}", colors, 340, 260)
@@ -554,43 +568,49 @@ st.markdown(
 demo_place, demo_tract = load_topic("demographics")
 
 is_aggregate = False
+CITY_MEDIAN_HELP = "The city's own median: medians can't be added up, and the 18 tracts make up the whole city."
 if demo_place is not None:
     if geo_level == "City Total":
         row = demo_place.iloc[0]
         subtitle = "Lawrence city"
-        med_age_display = safe(row, "B01002_001E", None)
-        inc_display     = safe(row, "B19013_001E", None)
     elif demo_tract is not None and tract_choice == ALL_TRACTS_LABEL:
-        row = demo_tract.select_dtypes("number").sum()
+        row = _all_tracts(demo_place, demo_tract)
         subtitle = "All 18 Lawrence tracts (aggregate)"
         is_aggregate = True
-        med_age_display = _weighted_mean(demo_tract, "B01002_001E", "B01001_001E")
-        inc_display     = _weighted_mean(demo_tract, "B19013_001E", "B01001_001E")
     elif demo_tract is not None and tract_choice:
         row = demo_tract.loc[demo_tract["_label"] == tract_choice].iloc[0]
         subtitle = f"Lawrence — {tract_choice}"
-        med_age_display = safe(row, "B01002_001E", None)
-        inc_display     = safe(row, "B19013_001E", None)
     else:
         row = demo_place.iloc[0]
         subtitle = "Lawrence city"
-        med_age_display = safe(row, "B01002_001E", None)
-        inc_display     = safe(row, "B19013_001E", None)
+    # Income and poverty live in the income_poverty topic, not demographics.
+    k_place, k_tract = load_topic("income_poverty")
+    if k_place is None:
+        krow = {}
+    elif geo_level == "City Total" or k_tract is None or not tract_choice:
+        krow = k_place.iloc[0]
+    elif tract_choice == ALL_TRACTS_LABEL:
+        krow = _all_tracts(k_place, k_tract)
+    else:
+        m = k_tract.loc[k_tract["_label"] == tract_choice]
+        krow = m.iloc[0] if not m.empty else {}
+    med_age_display = safe(row, "B01002_001E", None)
+    inc_display     = safe(krow, "B19013_001E", None)
 
     c1, c2, c3, c4, c5 = st.columns(5)
     pop    = int(safe(row, "B01001_001E"))
     hisp_n = safe(row, "B03001_003E", None)
     hisp_t = safe(row, "B03001_001E", None)
-    pov_n  = safe(row, "B17001_002E", None)
-    pov_t  = safe(row, "B17001_001E", None)
+    pov_n  = safe(krow, "B17001_002E", None)
+    pov_t  = safe(krow, "B17001_001E", None)
     c1.metric("Total Population", f"{pop:,}")
     c2.metric("Median Age",
               f"{med_age_display:.1f}" if med_age_display is not None else "—",
-              help="Population-weighted mean of tract medians (aggregate view)." if is_aggregate else None)
+              help=CITY_MEDIAN_HELP if is_aggregate else None)
     c3.metric("Hispanic/Latino", _pct(hisp_n, hisp_t))
     c4.metric("Median HH Income",
               f"${int(inc_display):,}" if inc_display and inc_display > 0 else "—",
-              help="Population-weighted mean of tract medians (aggregate view)." if is_aggregate else None)
+              help=CITY_MEDIAN_HELP if is_aggregate else None)
     c5.metric("Below Poverty", _pct(pov_n, pov_t))
     st.divider()
 
@@ -634,7 +654,7 @@ with tab_inc:
             irow = inc_place.iloc[0]
             isubtitle = "Lawrence city"
         elif inc_tract is not None and tract_choice == ALL_TRACTS_LABEL:
-            irow = inc_tract.select_dtypes("number").sum()
+            irow = _all_tracts(inc_place, inc_tract)
             isubtitle = "All 18 Lawrence tracts (aggregate)"
         elif inc_tract is not None and tract_choice:
             matches = inc_tract.loc[inc_tract["_label"] == tract_choice]
@@ -648,7 +668,7 @@ with tab_inc:
         med_inc   = safe(irow, "B19013_001E", None)
         pov_pct   = _pct(safe(irow, "B17001_002E", None), safe(irow, "B17001_001E", None))
         snap_pct  = _pct(safe(irow, "B22001_002E", None), safe(irow, "B22001_001E", None))
-        deep_pov  = _pct(safe(irow, "B17002_002E", None), safe(irow, "B17002_001E", None))
+        deep_pov  = _pct(safe(irow, "C17002_002E", None), safe(irow, "C17002_001E", None))
 
         m1.metric("Median HH Income", f"${int(med_inc):,}" if med_inc and med_inc > 0 else "—")
         m2.metric("Below Poverty", pov_pct)
@@ -691,7 +711,7 @@ with tab_edu:
         if geo_level == "City Total":
             erow = edu_place.iloc[0]; esubtitle = "Lawrence city"
         elif edu_tract is not None and tract_choice == ALL_TRACTS_LABEL:
-            erow = edu_tract.select_dtypes("number").sum(); esubtitle = "All tracts (aggregate)"
+            erow = _all_tracts(edu_place, edu_tract); esubtitle = "All tracts (aggregate)"
         elif edu_tract is not None and tract_choice:
             matches = edu_tract.loc[edu_tract["_label"] == tract_choice]
             erow = matches.iloc[0] if not matches.empty else edu_place.iloc[0]
@@ -745,7 +765,7 @@ with tab_hous:
         if geo_level == "City Total":
             hrow = hous_place.iloc[0]; hsubtitle = "Lawrence city"
         elif hous_tract is not None and tract_choice == ALL_TRACTS_LABEL:
-            hrow = hous_tract.select_dtypes("number").sum(); hsubtitle = "All tracts (aggregate)"
+            hrow = _all_tracts(hous_place, hous_tract); hsubtitle = "All tracts (aggregate)"
         elif hous_tract is not None and tract_choice:
             matches = hous_tract.loc[hous_tract["_label"] == tract_choice]
             hrow = matches.iloc[0] if not matches.empty else hous_place.iloc[0]
@@ -794,7 +814,7 @@ with tab_eco:
         if geo_level == "City Total":
             xrow = eco_place.iloc[0]; xsubtitle = "Lawrence city"
         elif eco_tract is not None and tract_choice == ALL_TRACTS_LABEL:
-            xrow = eco_tract.select_dtypes("number").sum(); xsubtitle = "All tracts (aggregate)"
+            xrow = _all_tracts(eco_place, eco_tract); xsubtitle = "All tracts (aggregate)"
         elif eco_tract is not None and tract_choice:
             matches = eco_tract.loc[eco_tract["_label"] == tract_choice]
             xrow = matches.iloc[0] if not matches.empty else eco_place.iloc[0]
@@ -848,7 +868,7 @@ with tab_hlth:
         if geo_level == "City Total":
             hlrow = hlth_place.iloc[0]; hlsubtitle = "Lawrence city"
         elif hlth_tract is not None and tract_choice == ALL_TRACTS_LABEL:
-            hlrow = hlth_tract.select_dtypes("number").sum(); hlsubtitle = "All tracts (aggregate)"
+            hlrow = _all_tracts(hlth_place, hlth_tract); hlsubtitle = "All tracts (aggregate)"
         elif hlth_tract is not None and tract_choice:
             matches = hlth_tract.loc[hlth_tract["_label"] == tract_choice]
             hlrow = matches.iloc[0] if not matches.empty else hlth_place.iloc[0]
@@ -867,16 +887,13 @@ with tab_hlth:
 
         vet_n = safe(hlrow, "B21001_002E", None)
         vet_t = safe(hlrow, "B21001_001E", None)
-        disab_m = sum(safe(hlrow, c) for c in
-                      ["B18101_004E","B18101_007E","B18101_010E","B18101_013E","B18101_016E"])
-        disab_f = sum(safe(hlrow, c) for c in
-                      ["B18101_021E","B18101_024E","B18101_027E","B18101_030E","B18101_033E"])
+        disabled = sum(safe(hlrow, c) for c in DISABILITY_CODES)
 
         hl1, hl2, hl3 = st.columns(3)
         hl1.metric("Uninsured (total)", _pct(total_uninsured, total_pop))
         hl2.metric("Veteran Population", _pct(vet_n, vet_t))
-        hl3.metric("With a Disability (est.)",
-                   _pct(disab_m + disab_f, safe(hlrow, "B18101_001E", None)))
+        hl3.metric("With a Disability",
+                   _pct(disabled, safe(hlrow, "B18101_001E", None)))
 
         st.plotly_chart(fig_health_insurance(hlrow, hlsubtitle), width="stretch")
 
@@ -889,7 +906,7 @@ with tab_com:
         if geo_level == "City Total":
             crow = com_place.iloc[0]; csubtitle = "Lawrence city"
         elif com_tract is not None and tract_choice == ALL_TRACTS_LABEL:
-            crow = com_tract.select_dtypes("number").sum(); csubtitle = "All tracts (aggregate)"
+            crow = _all_tracts(com_place, com_tract); csubtitle = "All tracts (aggregate)"
         elif com_tract is not None and tract_choice:
             matches = com_tract.loc[com_tract["_label"] == tract_choice]
             crow = matches.iloc[0] if not matches.empty else com_place.iloc[0]
@@ -899,7 +916,9 @@ with tab_com:
 
         wfh_pct    = _pct(safe(crow, "B08301_021E"), safe(crow, "B08301_001E"))
         transit_pct = _pct(safe(crow, "B08301_010E"), safe(crow, "B08301_001E"))
-        mean_tt    = safe(crow, "B08013_001E", None)
+        # B08013 is the total minutes of all commuters; divide by the commuters (B08303's total).
+        agg_tt, commuters = safe(crow, "B08013_001E", None), safe(crow, "B08303_001E", None)
+        mean_tt    = agg_tt / commuters if agg_tt and commuters else None
         no_vehicle = _pct(safe(crow, "B08201_002E"), safe(crow, "B08201_001E"))
 
         cm1, cm2, cm3, cm4 = st.columns(4)
@@ -923,7 +942,7 @@ with tab_net:
         if geo_level == "City Total":
             nrow = net_place.iloc[0]; nsubtitle = "Lawrence city"
         elif net_tract is not None and tract_choice == ALL_TRACTS_LABEL:
-            nrow = net_tract.select_dtypes("number").sum(); nsubtitle = "All tracts (aggregate)"
+            nrow = _all_tracts(net_place, net_tract); nsubtitle = "All tracts (aggregate)"
         elif net_tract is not None and tract_choice:
             matches = net_tract.loc[net_tract["_label"] == tract_choice]
             nrow = matches.iloc[0] if not matches.empty else net_place.iloc[0]
@@ -961,10 +980,6 @@ with tab_net:
 
         if net_place is not None:
             st.subheader("Internet Access by Income Level")
-            inc_labels = ["Income < $20k", "Income $20k–$75k", "Income $75k+"]
-            inc_no_int = [safe(nrow, "B28004_006E"), safe(nrow, "B28004_011E"), safe(nrow, "B28004_016E")]
-            inc_totals = [safe(nrow, "B28004_002E"), safe(nrow, "B28004_007E"), safe(nrow, "B28004_012E")]
-            inc_pcts   = [_pct(n, t) for n, t in zip(inc_no_int, inc_totals)]
-            st.caption("Share of households with **no internet access** by income band:")
-            for lbl, pct in zip(inc_labels, inc_pcts):
-                st.metric(lbl, pct)
+            st.caption("Share of households **without an internet subscription** by income band:")
+            for lbl, totals, without in INTERNET_BY_INCOME:
+                st.metric(lbl, _pct(sum(safe(nrow, c) for c in without), sum(safe(nrow, c) for c in totals)))

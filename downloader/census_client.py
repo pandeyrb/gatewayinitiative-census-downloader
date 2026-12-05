@@ -26,6 +26,8 @@ from downloader.geo_resolver import (
     build_geoid,
 )
 
+CENSUS_NA_BELOW = -222222222  # Census annotation codes run from -222222222 to -999999999
+
 load_dotenv()
 
 _CHUNK_SIZE = 44  # variables per request; +NAME = 45 total, safely under API cap of 50
@@ -164,10 +166,12 @@ class CensusClient:
         df = pd.DataFrame(rows, columns=headers)
 
         # Geo and label columns stay as strings; all variable columns go numeric.
-        # -666666666 is the Census suppression/N/A sentinel → convert to NaN.
+        # The Census marks cells it can't publish with large negative codes (-666666666, -888888888 for
+        # "not applicable" in subject tables, ...); no estimate is that low, so all of them become NaN.
         _GEO_COLS = frozenset({"NAME", "state", "county", "tract", "block group", "block", "place"})
         for col in df.columns:
             if col not in _GEO_COLS:
-                df[col] = pd.to_numeric(df[col], errors="coerce").replace(-666666666, float("nan"))
+                values = pd.to_numeric(df[col], errors="coerce")
+                df[col] = values.mask(values <= CENSUS_NA_BELOW)
 
         return df

@@ -78,8 +78,10 @@ census_downloader/
 ├── chatbot/
 │   ├── census_chat.py                # Plain-English Q&A over downloaded CSVs (Gemini + DuckDB)
 │   ├── app.py                        # Chat page: streamlit run chatbot/app.py
+│   ├── chart.py                      # Charts drawn from an answer's rows when the question asks for one
 │   ├── test_census_chat.py           # Offline tests (fake model, synthetic CSVs)
 │   ├── test_app.py                   # Offline tests for the chat page (Streamlit AppTest)
+│   ├── test_chart.py                 # Offline tests for the charts
 │   └── eval_chat.py                  # Live 32-question evaluation against the Lawrence CSVs
 │
 ├── tests/
@@ -149,6 +151,9 @@ python main.py --city lawrence --topic language       --year 2022 --geo all
 python main.py --city lawrence --topic disability_characteristics --year 2022 --geo place --dataset acs/acs5/subject
 python main.py --city lawrence --topic disability_characteristics --year 2022 --geo tract --dataset acs/acs5/subject
 ```
+
+When a topic file in `config/topics/` changes (for example after you pull a fix), download that topic again:
+the dashboard and the chatbot read only the downloaded files, so they keep showing the old variables until you do.
 
 Each command writes four files to `outputs/lawrence/{topic}/2022/`:
 
@@ -254,10 +259,18 @@ python -m chatbot.census_chat --show-filters "How many households speak only Eng
 ```
 
 - Supports city and tract lookups, rankings, percentages of a same-table total, and sums of several
-  variables (for example all age groups 65+).
+  variables (for example all age groups 65+). A ranking of named tracts ("2502, 2507 and 2514 by rent")
+  ranks only those tracts, and areas tied at the cutoff are all listed.
 - A question outside the loaded topic is answered from another topic if that topic has been
   downloaded (for example "unemployment rate" from `economic`); otherwise the bot names the topic and
   prints the download command.
+- A message with several questions that no single topic answers ("What is the population and the
+  median household income?") is split into up to 3 questions, each answered on its own (with its own
+  topic hop), in one reply. It is split by measure, never by place ("population and income of tracts
+  2501 and 2502" is two questions), and a part no topic covers is named in the reply. That reply
+  draws no chart; ask one question at a time for a chart.
+- Areas can also be named by Census code: "2505.00" for a tract, "250200-2" or "2509001" for a block
+  group (the code matches the end of the GEOID).
 - **Combinations** are answered only where the Census publishes them in one table. With the
   `language` topic downloaded: "How many Spanish speakers aged 65 and over speak English less than
   very well?", "How many Spanish speakers live below the poverty level?", "How many foreign-born
@@ -278,11 +291,21 @@ Open <http://localhost:8501>, type a question or click an example. The sidebar p
 and starting topic (only finished downloads are offered). Under each answer, **How this was answered**
 shows the Census rows the numbers came from.
 
+Ask for a chart ("Chart the 5 census tracts with the highest poverty rate", "Plot the population of
+each census tract", "graph", "visualize", "gráfico") and the page draws the rows the answer used as bars
+under the answer: no number on a chart comes from the model. When the rows can't be drawn honestly,
+a note says why instead: one number, variables from different tables (different units), counts mixed
+with percents, or more than 4 variables across several areas. A question that needs more than 12
+variables, such as all 16 household income brackets, is declined before any chart, the same as without
+one. A ranking that asks for "all", "every" or "each" tract lists every tract, not the default top 5.
+
 Tests:
 
 ```bash
 python -m chatbot.test_census_chat   # offline, no keys needed
 python -m chatbot.test_app           # offline: the chat page
+python -m chatbot.test_chart         # offline: the charts
+python tests/check_dashboard_values.py  # dashboard numbers vs the CSVs (needs the Lawrence downloads)
 python tests/test_pipeline_failures.py
 python tests/test_table_shell.py
 python -m chatbot.eval_chat           # live: needs Gemini access and demographics; other topics optional
@@ -372,7 +395,7 @@ python main.py --city lawrence --topic economic --dry-run
 python main.py --list-census-tables --search "broadband"
 
 # Generate codebook for all topics
-for topic in demographics income_poverty education housing economic employment health commuting internet_access disability_characteristics; do
+for topic in demographics income_poverty education housing economic employment health commuting internet_access language disability_characteristics; do
   python main.py --topic $topic --codebook
 done
 ```
@@ -633,6 +656,12 @@ python main.py --validate --topic health        # one topic
 ```
 
 Table shells are cached after the first check, so subsequent validation runs are instant.
+
+The check compares sex and poverty direction only, so a label can pass and still describe another row:
+in December 2026, 59 labels in `housing`, `internet_access`, `employment`, `economic` and `commuting` passed it
+while naming the wrong row (for example `B25091` shifted by one row, `B08013` called a mean when it is the
+total minutes). After downloading, `python tests/check_dashboard_values.py` compares every number on the
+dashboard with the same number computed straight from the CSVs.
 
 ### Manual sanity checks
 

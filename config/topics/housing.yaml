@@ -100,9 +100,9 @@ variable_groups:
       - code: B25034_001E
         label: "Total housing units"
       - code: B25034_002E
-        label: "Built 2014 or later"
+        label: "Built 2020 or later"
       - code: B25034_003E
-        label: "Built 2010 to 2013"
+        label: "Built 2010 to 2019"
       - code: B25034_004E
         label: "Built 2000 to 2009"
       - code: B25034_005E
@@ -148,23 +148,31 @@ variable_groups:
       - code: B25044_002E
         label: "Owner occupied"
       - code: B25044_003E
-        label: "Owner: No vehicles available"
+        label: "Owner occupied: No vehicle available"
       - code: B25044_004E
-        label: "Owner: 1 vehicle available"
+        label: "Owner occupied: 1 vehicle available"
       - code: B25044_005E
-        label: "Owner: 2 vehicles available"
+        label: "Owner occupied: 2 vehicles available"
       - code: B25044_006E
-        label: "Owner: 3 or more vehicles available"
+        label: "Owner occupied: 3 vehicles available"
       - code: B25044_007E
-        label: "Renter occupied"
+        label: "Owner occupied: 4 vehicles available"
       - code: B25044_008E
-        label: "Renter: No vehicles available"
+        label: "Owner occupied: 5 or more vehicles available"
       - code: B25044_009E
-        label: "Renter: 1 vehicle available"
+        label: "Renter occupied"
       - code: B25044_010E
-        label: "Renter: 2 vehicles available"
+        label: "Renter occupied: No vehicle available"
       - code: B25044_011E
-        label: "Renter: 3 or more vehicles available"
+        label: "Renter occupied: 1 vehicle available"
+      - code: B25044_012E
+        label: "Renter occupied: 2 vehicles available"
+      - code: B25044_013E
+        label: "Renter occupied: 3 vehicles available"
+      - code: B25044_014E
+        label: "Renter occupied: 4 vehicles available"
+      - code: B25044_015E
+        label: "Renter occupied: 5 or more vehicles available"
 
   plumbing_kitchen:
     label: "Plumbing & Kitchen Facilities"
@@ -262,6 +270,8 @@ variable_groups:
       - code: B25063_025E
         label: "$3,000 to $3,499"
       - code: B25063_026E
+        label: "With cash rent: $3,500 or more"
+      - code: B25063_027E
         label: "No cash rent"
 
   rent_by_bedrooms:
@@ -374,46 +384,46 @@ variable_groups:
       - code: B25091_001E
         label: "Total owner-occupied units"
       - code: B25091_002E
-        label: "With mortgage: Less than 10.0%"
+        label: "Housing units with a mortgage"
       - code: B25091_003E
-        label: "With mortgage: 10.0 to 14.9%"
+        label: "Housing units with a mortgage: Less than 10.0 percent"
       - code: B25091_004E
-        label: "With mortgage: 15.0 to 19.9%"
+        label: "Housing units with a mortgage: 10.0 to 14.9 percent"
       - code: B25091_005E
-        label: "With mortgage: 20.0 to 24.9%"
+        label: "Housing units with a mortgage: 15.0 to 19.9 percent"
       - code: B25091_006E
-        label: "With mortgage: 25.0 to 29.9%"
+        label: "Housing units with a mortgage: 20.0 to 24.9 percent"
       - code: B25091_007E
-        label: "With mortgage: 30.0 to 34.9%"
+        label: "Housing units with a mortgage: 25.0 to 29.9 percent"
       - code: B25091_008E
-        label: "With mortgage: 35.0 to 39.9%"
+        label: "Housing units with a mortgage: 30.0 to 34.9 percent"
       - code: B25091_009E
-        label: "With mortgage: 40.0 to 49.9%"
+        label: "Housing units with a mortgage: 35.0 to 39.9 percent"
       - code: B25091_010E
-        label: "With mortgage: 50.0 percent or more"
+        label: "Housing units with a mortgage: 40.0 to 49.9 percent"
       - code: B25091_011E
-        label: "With mortgage: Not computed"
+        label: "Housing units with a mortgage: 50.0 percent or more"
       - code: B25091_012E
-        label: "Without mortgage: Less than 10.0%"
+        label: "Housing units with a mortgage: Not computed"
       - code: B25091_013E
-        label: "Without mortgage: 10.0 to 14.9%"
+        label: "Housing units without a mortgage"
       - code: B25091_014E
-        label: "Without mortgage: 15.0 to 19.9%"
+        label: "Housing units without a mortgage: Less than 10.0 percent"
       - code: B25091_015E
-        label: "Without mortgage: 20.0 to 24.9%"
+        label: "Housing units without a mortgage: 10.0 to 14.9 percent"
       - code: B25091_016E
-        label: "Without mortgage: 25.0 to 29.9%"
+        label: "Housing units without a mortgage: 15.0 to 19.9 percent"
       - code: B25091_017E
-        label: "Without mortgage: 30.0 to 34.9%"
+        label: "Housing units without a mortgage: 20.0 to 24.9 percent"
       - code: B25091_018E
-        label: "Without mortgage: 35.0 to 39.9%"
+        label: "Housing units without a mortgage: 25.0 to 29.9 percent"
       - code: B25091_019E
-        label: "Without mortgage: 40.0 to 49.9%"
+        label: "Housing units without a mortgage: 30.0 to 34.9 percent"
       - code: B25091_020E
-        label: "Without mortgage: 50.0 percent or more"
+        label: "Housing units without a mortgage: 35.0 to 39.9 percent"
       - code: B25091_021E
-        label: "Without mortgage: Not computed"
+        label: "Housing units without a mortgage: 40.0 to 49.9 percent"
       - code: B25091_022E
-        label: "Zero or negative income (with mortgage)"
+        label: "Housing units without a mortgage: 50.0 percent or more"
       - code: B25091_023E
-        label: "Zero or negative income (without mortgage)"
+        label: "Housing units without a mortgage: Not computed"

@@ -111,7 +111,7 @@ def fetch_table_shell(
 
     result = {}
     for code, meta in variables.items():
-        if code.endswith("E") and not code.endswith("EA"):
+        if "_" in code and code.endswith("E") and not code.endswith("EA"):  # "_" skips NAME
             result[code] = meta.get("label", code)
 
     result = dict(sorted(result.items()))

@@ -1,0 +1,675 @@
+topic_name: language
+dataset: acs/acs5
+year: 2022
+variable_groups:
+  b16004:
+    label: Age by Language Spoken at Home by Ability to Speak English for the Population
+      5 Years and Over
+    variables:
+    - code: B16004_001E
+      label: Total
+    - code: B16004_002E
+      label: Total > 5 to 17 years
+    - code: B16004_003E
+      label: Total > 5 to 17 years > Speak only English
+    - code: B16004_004E
+      label: Total > 5 to 17 years > Speak Spanish
+    - code: B16004_005E
+      label: Total > 5 to 17 years > Speak Spanish > Speak English "very well"
+    - code: B16004_006E
+      label: Total > 5 to 17 years > Speak Spanish > Speak English "well"
+    - code: B16004_007E
+      label: Total > 5 to 17 years > Speak Spanish > Speak English "not well"
+    - code: B16004_008E
+      label: Total > 5 to 17 years > Speak Spanish > Speak English "not at all"
+    - code: B16004_009E
+      label: Total > 5 to 17 years > Speak other Indo-European languages
+    - code: B16004_010E
+      label: Total > 5 to 17 years > Speak other Indo-European languages > Speak English
+        "very well"
+    - code: B16004_011E
+      label: Total > 5 to 17 years > Speak other Indo-European languages > Speak English
+        "well"
+    - code: B16004_012E
+      label: Total > 5 to 17 years > Speak other Indo-European languages > Speak English
+        "not well"
+    - code: B16004_013E
+      label: Total > 5 to 17 years > Speak other Indo-European languages > Speak English
+        "not at all"
+    - code: B16004_014E
+      label: Total > 5 to 17 years > Speak Asian and Pacific Island languages
+    - code: B16004_015E
+      label: Total > 5 to 17 years > Speak Asian and Pacific Island languages > Speak
+        English "very well"
+    - code: B16004_016E
+      label: Total > 5 to 17 years > Speak Asian and Pacific Island languages > Speak
+        English "well"
+    - code: B16004_017E
+      label: Total > 5 to 17 years > Speak Asian and Pacific Island languages > Speak
+        English "not well"
+    - code: B16004_018E
+      label: Total > 5 to 17 years > Speak Asian and Pacific Island languages > Speak
+        English "not at all"
+    - code: B16004_019E
+      label: Total > 5 to 17 years > Speak other languages
+    - code: B16004_020E
+      label: Total > 5 to 17 years > Speak other languages > Speak English "very well"
+    - code: B16004_021E
+      label: Total > 5 to 17 years > Speak other languages > Speak English "well"
+    - code: B16004_022E
+      label: Total > 5 to 17 years > Speak other languages > Speak English "not well"
+    - code: B16004_023E
+      label: Total > 5 to 17 years > Speak other languages > Speak English "not at
+        all"
+    - code: B16004_024E
+      label: Total > 18 to 64 years
+    - code: B16004_025E
+      label: Total > 18 to 64 years > Speak only English
+    - code: B16004_026E
+      label: Total > 18 to 64 years > Speak Spanish
+    - code: B16004_027E
+      label: Total > 18 to 64 years > Speak Spanish > Speak English "very well"
+    - code: B16004_028E
+      label: Total > 18 to 64 years > Speak Spanish > Speak English "well"
+    - code: B16004_029E
+      label: Total > 18 to 64 years > Speak Spanish > Speak English "not well"
+    - code: B16004_030E
+      label: Total > 18 to 64 years > Speak Spanish > Speak English "not at all"
+    - code: B16004_031E
+      label: Total > 18 to 64 years > Speak other Indo-European languages
+    - code: B16004_032E
+      label: Total > 18 to 64 years > Speak other Indo-European languages > Speak
+        English "very well"
+    - code: B16004_033E
+      label: Total > 18 to 64 years > Speak other Indo-European languages > Speak
+        English "well"
+    - code: B16004_034E
+      label: Total > 18 to 64 years > Speak other Indo-European languages > Speak
+        English "not well"
+    - code: B16004_035E
+      label: Total > 18 to 64 years > Speak other Indo-European languages > Speak
+        English "not at all"
+    - code: B16004_036E
+      label: Total > 18 to 64 years > Speak Asian and Pacific Island languages
+    - code: B16004_037E
+      label: Total > 18 to 64 years > Speak Asian and Pacific Island languages > Speak
+        English "very well"
+    - code: B16004_038E
+      label: Total > 18 to 64 years > Speak Asian and Pacific Island languages > Speak
+        English "well"
+    - code: B16004_039E
+      label: Total > 18 to 64 years > Speak Asian and Pacific Island languages > Speak
+        English "not well"
+    - code: B16004_040E
+      label: Total > 18 to 64 years > Speak Asian and Pacific Island languages > Speak
+        English "not at all"
+    - code: B16004_041E
+      label: Total > 18 to 64 years > Speak other languages
+    - code: B16004_042E
+      label: Total > 18 to 64 years > Speak other languages > Speak English "very
+        well"
+    - code: B16004_043E
+      label: Total > 18 to 64 years > Speak other languages > Speak English "well"
+    - code: B16004_044E
+      label: Total > 18 to 64 years > Speak other languages > Speak English "not well"
+    - code: B16004_045E
+      label: Total > 18 to 64 years > Speak other languages > Speak English "not at
+        all"
+    - code: B16004_046E
+      label: Total > 65 years and over
+    - code: B16004_047E
+      label: Total > 65 years and over > Speak only English
+    - code: B16004_048E
+      label: Total > 65 years and over > Speak Spanish
+    - code: B16004_049E
+      label: Total > 65 years and over > Speak Spanish > Speak English "very well"
+    - code: B16004_050E
+      label: Total > 65 years and over > Speak Spanish > Speak English "well"
+    - code: B16004_051E
+      label: Total > 65 years and over > Speak Spanish > Speak English "not well"
+    - code: B16004_052E
+      label: Total > 65 years and over > Speak Spanish > Speak English "not at all"
+    - code: B16004_053E
+      label: Total > 65 years and over > Speak other Indo-European languages
+    - code: B16004_054E
+      label: Total > 65 years and over > Speak other Indo-European languages > Speak
+        English "very well"
+    - code: B16004_055E
+      label: Total > 65 years and over > Speak other Indo-European languages > Speak
+        English "well"
+    - code: B16004_056E
+      label: Total > 65 years and over > Speak other Indo-European languages > Speak
+        English "not well"
+    - code: B16004_057E
+      label: Total > 65 years and over > Speak other Indo-European languages > Speak
+        English "not at all"
+    - code: B16004_058E
+      label: Total > 65 years and over > Speak Asian and Pacific Island languages
+    - code: B16004_059E
+      label: Total > 65 years and over > Speak Asian and Pacific Island languages
+        > Speak English "very well"
+    - code: B16004_060E
+      label: Total > 65 years and over > Speak Asian and Pacific Island languages
+        > Speak English "well"
+    - code: B16004_061E
+      label: Total > 65 years and over > Speak Asian and Pacific Island languages
+        > Speak English "not well"
+    - code: B16004_062E
+      label: Total > 65 years and over > Speak Asian and Pacific Island languages
+        > Speak English "not at all"
+    - code: B16004_063E
+      label: Total > 65 years and over > Speak other languages
+    - code: B16004_064E
+      label: Total > 65 years and over > Speak other languages > Speak English "very
+        well"
+    - code: B16004_065E
+      label: Total > 65 years and over > Speak other languages > Speak English "well"
+    - code: B16004_066E
+      label: Total > 65 years and over > Speak other languages > Speak English "not
+        well"
+    - code: B16004_067E
+      label: Total > 65 years and over > Speak other languages > Speak English "not
+        at all"
+  b16005:
+    label: Nativity by Language Spoken at Home by Ability to Speak English for the
+      Population 5 Years and Over
+    variables:
+    - code: B16005_001E
+      label: Total
+    - code: B16005_002E
+      label: Total > Native
+    - code: B16005_003E
+      label: Total > Native > Speak only English
+    - code: B16005_004E
+      label: Total > Native > Speak Spanish
+    - code: B16005_005E
+      label: Total > Native > Speak Spanish > Speak English "very well"
+    - code: B16005_006E
+      label: Total > Native > Speak Spanish > Speak English "well"
+    - code: B16005_007E
+      label: Total > Native > Speak Spanish > Speak English "not well"
+    - code: B16005_008E
+      label: Total > Native > Speak Spanish > Speak English "not at all"
+    - code: B16005_009E
+      label: Total > Native > Speak other Indo-European languages
+    - code: B16005_010E
+      label: Total > Native > Speak other Indo-European languages > Speak English
+        "very well"
+    - code: B16005_011E
+      label: Total > Native > Speak other Indo-European languages > Speak English
+        "well"
+    - code: B16005_012E
+      label: Total > Native > Speak other Indo-European languages > Speak English
+        "not well"
+    - code: B16005_013E
+      label: Total > Native > Speak other Indo-European languages > Speak English
+        "not at all"
+    - code: B16005_014E
+      label: Total > Native > Speak Asian and Pacific Island languages
+    - code: B16005_015E
+      label: Total > Native > Speak Asian and Pacific Island languages > Speak English
+        "very well"
+    - code: B16005_016E
+      label: Total > Native > Speak Asian and Pacific Island languages > Speak English
+        "well"
+    - code: B16005_017E
+      label: Total > Native > Speak Asian and Pacific Island languages > Speak English
+        "not well"
+    - code: B16005_018E
+      label: Total > Native > Speak Asian and Pacific Island languages > Speak English
+        "not at all"
+    - code: B16005_019E
+      label: Total > Native > Speak other languages
+    - code: B16005_020E
+      label: Total > Native > Speak other languages > Speak English "very well"
+    - code: B16005_021E
+      label: Total > Native > Speak other languages > Speak English "well"
+    - code: B16005_022E
+      label: Total > Native > Speak other languages > Speak English "not well"
+    - code: B16005_023E
+      label: Total > Native > Speak other languages > Speak English "not at all"
+    - code: B16005_024E
+      label: Total > Foreign born
+    - code: B16005_025E
+      label: Total > Foreign born > Speak only English
+    - code: B16005_026E
+      label: Total > Foreign born > Speak Spanish
+    - code: B16005_027E
+      label: Total > Foreign born > Speak Spanish > Speak English "very well"
+    - code: B16005_028E
+      label: Total > Foreign born > Speak Spanish > Speak English "well"
+    - code: B16005_029E
+      label: Total > Foreign born > Speak Spanish > Speak English "not well"
+    - code: B16005_030E
+      label: Total > Foreign born > Speak Spanish > Speak English "not at all"
+    - code: B16005_031E
+      label: Total > Foreign born > Speak other Indo-European languages
+    - code: B16005_032E
+      label: Total > Foreign born > Speak other Indo-European languages > Speak English
+        "very well"
+    - code: B16005_033E
+      label: Total > Foreign born > Speak other Indo-European languages > Speak English
+        "well"
+    - code: B16005_034E
+      label: Total > Foreign born > Speak other Indo-European languages > Speak English
+        "not well"
+    - code: B16005_035E
+      label: Total > Foreign born > Speak other Indo-European languages > Speak English
+        "not at all"
+    - code: B16005_036E
+      label: Total > Foreign born > Speak Asian and Pacific Island languages
+    - code: B16005_037E
+      label: Total > Foreign born > Speak Asian and Pacific Island languages > Speak
+        English "very well"
+    - code: B16005_038E
+      label: Total > Foreign born > Speak Asian and Pacific Island languages > Speak
+        English "well"
+    - code: B16005_039E
+      label: Total > Foreign born > Speak Asian and Pacific Island languages > Speak
+        English "not well"
+    - code: B16005_040E
+      label: Total > Foreign born > Speak Asian and Pacific Island languages > Speak
+        English "not at all"
+    - code: B16005_041E
+      label: Total > Foreign born > Speak other languages
+    - code: B16005_042E
+      label: Total > Foreign born > Speak other languages > Speak English "very well"
+    - code: B16005_043E
+      label: Total > Foreign born > Speak other languages > Speak English "well"
+    - code: B16005_044E
+      label: Total > Foreign born > Speak other languages > Speak English "not well"
+    - code: B16005_045E
+      label: Total > Foreign born > Speak other languages > Speak English "not at
+        all"
+  b16006:
+    label: Language Spoken at Home by Ability to Speak English for the Population
+      5 Years and Over (Hispanic or Latino)
+    variables:
+    - code: B16006_001E
+      label: Total
+    - code: B16006_002E
+      label: Total > Speak only English
+    - code: B16006_003E
+      label: Total > Speak Spanish
+    - code: B16006_004E
+      label: Total > Speak Spanish > Speak English "very well"
+    - code: B16006_005E
+      label: Total > Speak Spanish > Speak English "well"
+    - code: B16006_006E
+      label: Total > Speak Spanish > Speak English "not well"
+    - code: B16006_007E
+      label: Total > Speak Spanish > Speak English "not at all"
+    - code: B16006_008E
+      label: Total > Speak other language
+  b16008:
+    label: Citizenship Status by Age by Language Spoken at Home and Ability to Speak
+      English for the Population 5 Years and Over
+    variables:
+    - code: B16008_001E
+      label: Total
+    - code: B16008_002E
+      label: Total > Native population
+    - code: B16008_003E
+      label: Total > Native population > 5 to 17 years
+    - code: B16008_004E
+      label: Total > Native population > 5 to 17 years > Speak only English
+    - code: B16008_005E
+      label: Total > Native population > 5 to 17 years > Speak Spanish
+    - code: B16008_006E
+      label: Total > Native population > 5 to 17 years > Speak Spanish > Speak English
+        "very well"
+    - code: B16008_007E
+      label: Total > Native population > 5 to 17 years > Speak Spanish > Speak English
+        less than "very well"
+    - code: B16008_008E
+      label: Total > Native population > 5 to 17 years > Speak other languages
+    - code: B16008_009E
+      label: Total > Native population > 5 to 17 years > Speak other languages > Speak
+        English "very well"
+    - code: B16008_010E
+      label: Total > Native population > 5 to 17 years > Speak other languages > Speak
+        English less than "very well"
+    - code: B16008_011E
+      label: Total > Native population > 18 years and over
+    - code: B16008_012E
+      label: Total > Native population > 18 years and over > Speak only English
+    - code: B16008_013E
+      label: Total > Native population > 18 years and over > Speak Spanish
+    - code: B16008_014E
+      label: Total > Native population > 18 years and over > Speak Spanish > Speak
+        English "very well"
+    - code: B16008_015E
+      label: Total > Native population > 18 years and over > Speak Spanish > Speak
+        English less than "very well"
+    - code: B16008_016E
+      label: Total > Native population > 18 years and over > Speak other languages
+    - code: B16008_017E
+      label: Total > Native population > 18 years and over > Speak other languages
+        > Speak English "very well"
+    - code: B16008_018E
+      label: Total > Native population > 18 years and over > Speak other languages
+        > Speak English less than "very well"
+    - code: B16008_019E
+      label: Total > Foreign-born population
+    - code: B16008_020E
+      label: Total > Foreign-born population > Naturalized U.S. citizen
+    - code: B16008_021E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 5 to 17
+        years
+    - code: B16008_022E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 5 to 17
+        years > Speak only English
+    - code: B16008_023E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 5 to 17
+        years > Speak Spanish
+    - code: B16008_024E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 5 to 17
+        years > Speak Spanish > Speak English "very well"
+    - code: B16008_025E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 5 to 17
+        years > Speak Spanish > Speak English less than "very well"
+    - code: B16008_026E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 5 to 17
+        years > Speak other languages
+    - code: B16008_027E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 5 to 17
+        years > Speak other languages > Speak English "very well"
+    - code: B16008_028E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 5 to 17
+        years > Speak other languages > Speak English less than "very well"
+    - code: B16008_029E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 18 years
+        and over
+    - code: B16008_030E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 18 years
+        and over > Speak only English
+    - code: B16008_031E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 18 years
+        and over > Speak Spanish
+    - code: B16008_032E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 18 years
+        and over > Speak Spanish > Speak English "very well"
+    - code: B16008_033E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 18 years
+        and over > Speak Spanish > Speak English less than "very well"
+    - code: B16008_034E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 18 years
+        and over > Speak other languages
+    - code: B16008_035E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 18 years
+        and over > Speak other languages > Speak English "very well"
+    - code: B16008_036E
+      label: Total > Foreign-born population > Naturalized U.S. citizen > 18 years
+        and over > Speak other languages > Speak English less than "very well"
+    - code: B16008_037E
+      label: Total > Foreign-born population > Not a U.S. citizen
+    - code: B16008_038E
+      label: Total > Foreign-born population > Not a U.S. citizen > 5 to 17 years
+    - code: B16008_039E
+      label: Total > Foreign-born population > Not a U.S. citizen > 5 to 17 years
+        > Speak only English
+    - code: B16008_040E
+      label: Total > Foreign-born population > Not a U.S. citizen > 5 to 17 years
+        > Speak Spanish
+    - code: B16008_041E
+      label: Total > Foreign-born population > Not a U.S. citizen > 5 to 17 years
+        > Speak Spanish > Speak English "very well"
+    - code: B16008_042E
+      label: Total > Foreign-born population > Not a U.S. citizen > 5 to 17 years
+        > Speak Spanish > Speak English less than "very well"
+    - code: B16008_043E
+      label: Total > Foreign-born population > Not a U.S. citizen > 5 to 17 years
+        > Speak other languages
+    - code: B16008_044E
+      label: Total > Foreign-born population > Not a U.S. citizen > 5 to 17 years
+        > Speak other languages > Speak English "very well"
+    - code: B16008_045E
+      label: Total > Foreign-born population > Not a U.S. citizen > 5 to 17 years
+        > Speak other languages > Speak English less than "very well"
+    - code: B16008_046E
+      label: Total > Foreign-born population > Not a U.S. citizen > 18 years and over
+    - code: B16008_047E
+      label: Total > Foreign-born population > Not a U.S. citizen > 18 years and over
+        > Speak only English
+    - code: B16008_048E
+      label: Total > Foreign-born population > Not a U.S. citizen > 18 years and over
+        > Speak Spanish
+    - code: B16008_049E
+      label: Total > Foreign-born population > Not a U.S. citizen > 18 years and over
+        > Speak Spanish > Speak English "very well"
+    - code: B16008_050E
+      label: Total > Foreign-born population > Not a U.S. citizen > 18 years and over
+        > Speak Spanish > Speak English less than "very well"
+    - code: B16008_051E
+      label: Total > Foreign-born population > Not a U.S. citizen > 18 years and over
+        > Speak other languages
+    - code: B16008_052E
+      label: Total > Foreign-born population > Not a U.S. citizen > 18 years and over
+        > Speak other languages > Speak English "very well"
+    - code: B16008_053E
+      label: Total > Foreign-born population > Not a U.S. citizen > 18 years and over
+        > Speak other languages > Speak English less than "very well"
+  b16009:
+    label: Poverty Status in the Past 12 Months by Age by Language Spoken at Home
+      for the Population 5 Years and Over
+    variables:
+    - code: B16009_001E
+      label: Total
+    - code: B16009_002E
+      label: Total > Income in the past 12 months below poverty level
+    - code: B16009_003E
+      label: Total > Income in the past 12 months below poverty level > 5 to 17 years
+    - code: B16009_004E
+      label: Total > Income in the past 12 months below poverty level > 5 to 17 years
+        > Speak only English
+    - code: B16009_005E
+      label: Total > Income in the past 12 months below poverty level > 5 to 17 years
+        > Speak Spanish
+    - code: B16009_006E
+      label: Total > Income in the past 12 months below poverty level > 5 to 17 years
+        > Speak other Indo-European languages
+    - code: B16009_007E
+      label: Total > Income in the past 12 months below poverty level > 5 to 17 years
+        > Speak Asian and Pacific Island languages
+    - code: B16009_008E
+      label: Total > Income in the past 12 months below poverty level > 5 to 17 years
+        > Speak other languages
+    - code: B16009_009E
+      label: Total > Income in the past 12 months below poverty level > 18 years and
+        over
+    - code: B16009_010E
+      label: Total > Income in the past 12 months below poverty level > 18 years and
+        over > Speak only English
+    - code: B16009_011E
+      label: Total > Income in the past 12 months below poverty level > 18 years and
+        over > Speak Spanish
+    - code: B16009_012E
+      label: Total > Income in the past 12 months below poverty level > 18 years and
+        over > Speak other Indo-European languages
+    - code: B16009_013E
+      label: Total > Income in the past 12 months below poverty level > 18 years and
+        over > Speak Asian and Pacific Island languages
+    - code: B16009_014E
+      label: Total > Income in the past 12 months below poverty level > 18 years and
+        over > Speak other languages
+    - code: B16009_015E
+      label: Total > Income in the past 12 months at or above poverty level
+    - code: B16009_016E
+      label: Total > Income in the past 12 months at or above poverty level > 5 to
+        17 years
+    - code: B16009_017E
+      label: Total > Income in the past 12 months at or above poverty level > 5 to
+        17 years > Speak only English
+    - code: B16009_018E
+      label: Total > Income in the past 12 months at or above poverty level > 5 to
+        17 years > Speak Spanish
+    - code: B16009_019E
+      label: Total > Income in the past 12 months at or above poverty level > 5 to
+        17 years > Speak other Indo-European languages
+    - code: B16009_020E
+      label: Total > Income in the past 12 months at or above poverty level > 5 to
+        17 years > Speak Asian and Pacific Island languages
+    - code: B16009_021E
+      label: Total > Income in the past 12 months at or above poverty level > 5 to
+        17 years > Speak other languages
+    - code: B16009_022E
+      label: Total > Income in the past 12 months at or above poverty level > 18 years
+        and over
+    - code: B16009_023E
+      label: Total > Income in the past 12 months at or above poverty level > 18 years
+        and over > Speak only English
+    - code: B16009_024E
+      label: Total > Income in the past 12 months at or above poverty level > 18 years
+        and over > Speak Spanish
+    - code: B16009_025E
+      label: Total > Income in the past 12 months at or above poverty level > 18 years
+        and over > Speak other Indo-European languages
+    - code: B16009_026E
+      label: Total > Income in the past 12 months at or above poverty level > 18 years
+        and over > Speak Asian and Pacific Island languages
+    - code: B16009_027E
+      label: Total > Income in the past 12 months at or above poverty level > 18 years
+        and over > Speak other languages
+  b16010:
+    label: Educational Attainment and Employment Status by Language Spoken at Home
+      for the Population 25 Years and Over
+    variables:
+    - code: B16010_001E
+      label: Total
+    - code: B16010_002E
+      label: Total > Less than high school graduate
+    - code: B16010_003E
+      label: Total > Less than high school graduate > In labor force
+    - code: B16010_004E
+      label: Total > Less than high school graduate > In labor force > Speak only
+        English
+    - code: B16010_005E
+      label: Total > Less than high school graduate > In labor force > Speak Spanish
+    - code: B16010_006E
+      label: Total > Less than high school graduate > In labor force > Speak other
+        Indo-European languages
+    - code: B16010_007E
+      label: Total > Less than high school graduate > In labor force > Speak Asian
+        and Pacific Island languages
+    - code: B16010_008E
+      label: Total > Less than high school graduate > In labor force > Speak other
+        languages
+    - code: B16010_009E
+      label: Total > Less than high school graduate > Not in labor force
+    - code: B16010_010E
+      label: Total > Less than high school graduate > Not in labor force > Speak only
+        English
+    - code: B16010_011E
+      label: Total > Less than high school graduate > Not in labor force > Speak Spanish
+    - code: B16010_012E
+      label: Total > Less than high school graduate > Not in labor force > Speak other
+        Indo-European languages
+    - code: B16010_013E
+      label: Total > Less than high school graduate > Not in labor force > Speak Asian
+        and Pacific Island languages
+    - code: B16010_014E
+      label: Total > Less than high school graduate > Not in labor force > Speak other
+        languages
+    - code: B16010_015E
+      label: Total > High school graduate (includes equivalency)
+    - code: B16010_016E
+      label: Total > High school graduate (includes equivalency) > In labor force
+    - code: B16010_017E
+      label: Total > High school graduate (includes equivalency) > In labor force
+        > Speak only English
+    - code: B16010_018E
+      label: Total > High school graduate (includes equivalency) > In labor force
+        > Speak Spanish
+    - code: B16010_019E
+      label: Total > High school graduate (includes equivalency) > In labor force
+        > Speak other Indo-European languages
+    - code: B16010_020E
+      label: Total > High school graduate (includes equivalency) > In labor force
+        > Speak Asian and Pacific Island languages
+    - code: B16010_021E
+      label: Total > High school graduate (includes equivalency) > In labor force
+        > Speak other languages
+    - code: B16010_022E
+      label: Total > High school graduate (includes equivalency) > Not in labor force
+    - code: B16010_023E
+      label: Total > High school graduate (includes equivalency) > Not in labor force
+        > Speak only English
+    - code: B16010_024E
+      label: Total > High school graduate (includes equivalency) > Not in labor force
+        > Speak Spanish
+    - code: B16010_025E
+      label: Total > High school graduate (includes equivalency) > Not in labor force
+        > Speak other Indo-European languages
+    - code: B16010_026E
+      label: Total > High school graduate (includes equivalency) > Not in labor force
+        > Speak Asian and Pacific Island languages
+    - code: B16010_027E
+      label: Total > High school graduate (includes equivalency) > Not in labor force
+        > Speak other languages
+    - code: B16010_028E
+      label: Total > Some college or associate's degree
+    - code: B16010_029E
+      label: Total > Some college or associate's degree > In labor force
+    - code: B16010_030E
+      label: Total > Some college or associate's degree > In labor force > Speak only
+        English
+    - code: B16010_031E
+      label: Total > Some college or associate's degree > In labor force > Speak Spanish
+    - code: B16010_032E
+      label: Total > Some college or associate's degree > In labor force > Speak other
+        Indo-European languages
+    - code: B16010_033E
+      label: Total > Some college or associate's degree > In labor force > Speak Asian
+        and Pacific Island languages
+    - code: B16010_034E
+      label: Total > Some college or associate's degree > In labor force > Speak other
+        languages
+    - code: B16010_035E
+      label: Total > Some college or associate's degree > Not in labor force
+    - code: B16010_036E
+      label: Total > Some college or associate's degree > Not in labor force > Speak
+        only English
+    - code: B16010_037E
+      label: Total > Some college or associate's degree > Not in labor force > Speak
+        Spanish
+    - code: B16010_038E
+      label: Total > Some college or associate's degree > Not in labor force > Speak
+        other Indo-European languages
+    - code: B16010_039E
+      label: Total > Some college or associate's degree > Not in labor force > Speak
+        Asian and Pacific Island languages
+    - code: B16010_040E
+      label: Total > Some college or associate's degree > Not in labor force > Speak
+        other languages
+    - code: B16010_041E
+      label: Total > Bachelor's degree or higher
+    - code: B16010_042E
+      label: Total > Bachelor's degree or higher > In labor force
+    - code: B16010_043E
+      label: Total > Bachelor's degree or higher > In labor force > Speak only English
+    - code: B16010_044E
+      label: Total > Bachelor's degree or higher > In labor force > Speak Spanish
+    - code: B16010_045E
+      label: Total > Bachelor's degree or higher > In labor force > Speak other Indo-European
+        languages
+    - code: B16010_046E
+      label: Total > Bachelor's degree or higher > In labor force > Speak Asian and
+        Pacific Island languages
+    - code: B16010_047E
+      label: Total > Bachelor's degree or higher > In labor force > Speak other languages
+    - code: B16010_048E
+      label: Total > Bachelor's degree or higher > Not in labor force
+    - code: B16010_049E
+      label: Total > Bachelor's degree or higher > Not in labor force > Speak only
+        English
+    - code: B16010_050E
+      label: Total > Bachelor's degree or higher > Not in labor force > Speak Spanish
+    - code: B16010_051E
+      label: Total > Bachelor's degree or higher > Not in labor force > Speak other
+        Indo-European languages
+    - code: B16010_052E
+      label: Total > Bachelor's degree or higher > Not in labor force > Speak Asian
+        and Pacific Island languages
+    - code: B16010_053E
+      label: Total > Bachelor's degree or higher > Not in labor force > Speak other
+        languages

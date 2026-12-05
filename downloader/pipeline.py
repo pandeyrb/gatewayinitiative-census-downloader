@@ -68,6 +68,7 @@ def run_pipeline(
     out_base = output_dir / city_slug / topic / str(year)
 
     results: dict[str, pd.DataFrame] = {}
+    failed: list[str] = []
 
     for level in geo_levels:
         # ACS (1-year and 5-year) only goes down to block group; blocks require Decennial Census.
@@ -85,7 +86,13 @@ def run_pipeline(
             print(f"  ERROR fetching {level}: {exc}", file=sys.stderr)
             continue
 
-        if dry_run or df is None:
+        if dry_run:
+            continue
+
+        if df is None:
+            # The client already printed why (HTTP error, missing key, non-JSON reply).
+            print(f"  ERROR: download failed for {level}; nothing written for it.", file=sys.stderr)
+            failed.append(level)
             continue
 
         if df.empty:
@@ -109,9 +116,21 @@ def run_pipeline(
     for level, df in results.items():
         print(f"  {level:15s}  {len(df):>6} rows  {len(df.columns):>4} columns")
 
-    if not dry_run:
+    if dry_run:
+        return
+
+    if results:
         cb_path = _write_codebook(topic, config_dir, output_dir)
         print(f"\nCodebook:  {cb_path}")
+
+    # Fail loudly: a run that downloaded nothing (or only part) must not look like success.
+    if not results:
+        raise SystemExit(
+            f"\nERROR: no data was downloaded for {topic} ({', '.join(geo_levels)}); no files written."
+            + (f" Failed: {', '.join(failed)}." if failed else "")
+        )
+    if failed:
+        raise SystemExit(f"\nERROR: download failed for {', '.join(failed)}; only the levels listed above were written.")
 
 
 # ------------------------------------------------------------------

@@ -82,7 +82,8 @@ census_downloader/
 │   ├── test_census_chat.py           # Offline tests (fake model, synthetic CSVs)
 │   ├── test_app.py                   # Offline tests for the chat page (Streamlit AppTest)
 │   ├── test_chart.py                 # Offline tests for the charts
-│   └── eval_chat.py                  # Live 38-question evaluation against the Lawrence CSVs
+│   ├── eval_chat.py                  # Live 38-question evaluation against the Lawrence CSVs
+│   └── eval_aggregates.py            # Live 46 aggregate questions (sums, averages, counts across areas)
 │
 ├── tests/
 │   ├── test_pipeline_failures.py     # Offline downloader failure/exit-code tests
@@ -319,6 +320,7 @@ python tests/check_dashboard_values.py  # dashboard numbers vs the CSVs (needs t
 python tests/test_pipeline_failures.py
 python tests/test_table_shell.py
 python -m chatbot.eval_chat           # live: needs Gemini access and demographics; other topics optional
+python -m chatbot.eval_aggregates     # live: 46 aggregate questions; income_poverty and housing optional
 ```
 
 ---

@@ -173,7 +173,7 @@ def test_validation_drops_unknown_codes_and_bad_values():
                           "denominator": AGE}, cb)  # a total from another table is dropped
     assert f == {"variable_codes": [POP], "geo_level": "place", "geoids": [], "order": None,
                  "top_n": 60, "denominator": None, "aggregate": None, "threshold": None, "across": None,
-                 "unanswerable": False, "combination": False, "dropped": 0}
+                 "unanswerable": False, "combination": False, "trimmed": None, "dropped": 0}
 
 
 def test_unanswerable_skips_query_and_second_call():
@@ -268,6 +268,86 @@ def test_too_many_codes_is_a_message_not_a_partial_answer():
         cc.MAX_VARS = old
     assert len(llm.seen) == 1 and r["rows"] == 0 and r["filters"]["dropped"] == 1
     assert r["answer"].startswith("That question needs 2 Census variables at once")
+
+
+AGES = ["5 to 17 years", "18 to 64 years", "65 years and over"]
+LANGS = ["Speak only English", "Speak Spanish", "Speak other Indo-European languages",
+         "Speak Asian and Pacific Island languages", "Speak other languages"]
+
+
+def language_table() -> tuple[list, list]:
+    """B16004's shape, 67 codes: three age groups, five languages in each, four English-ability rows under four."""
+    labels = ["Total"]
+    for age in AGES:
+        labels.append(age)
+        for lang in LANGS:
+            labels.append(f"{age}: {lang}")
+            if lang != LANGS[0]:
+                labels += [f'{age}: {lang}: Speak English "{x}"'
+                           for x in ("very well", "well", "not well", "not at all")]
+    return [f"B16004_{i:03d}E" for i in range(1, len(labels) + 1)], labels
+
+
+def test_a_whole_table_past_the_limit_keeps_its_broadest_groups():
+    codes, labels = language_table()
+    book, name = pd.DataFrame({"variable_code": codes, "label": labels}), dict(zip(codes, labels))
+    f = validate_filters({"variable_codes": codes}, book)  # a listed table's title, asked as a question
+    assert [name[c] for c in f["variable_codes"]] == AGES and f["trimmed"] == 66 and f["dropped"] == 0
+    young = [c for c in codes if name[c].startswith(AGES[0])]  # one age group: its five languages fit
+    f = validate_filters({"variable_codes": young}, book)
+    assert [name[c] for c in f["variable_codes"]] == [AGES[0]] + [f"{AGES[0]}: {x}" for x in LANGS]
+    assert f["trimmed"] == 22
+    assert validate_filters({"variable_codes": codes, "geo_level": "tract", "geoids": ["2501"]}, book)["trimmed"] == 66
+    assert validate_filters({"variable_codes": young[:12]}, book)["trimmed"] is None  # under the limit: as before
+    lone = [c for c in young if name[c].count(": ") != 1]  # "5 to 17 years" and the 16 rows two levels under it
+    odd = [codes[labels.index(a)] for a in AGES[1:]] + lone[1:]  # two age groups, and rows under another one
+    for f in ({"order": "desc"}, {"aggregate": "sum"}, {"threshold": {"op": ">", "value": 5}},  # figures would change
+              {"geo_level": "tract"},  # a row for every tract
+              {"variable_codes": lone},  # one row kept: only the group asked about
+              {"variable_codes": odd}):  # nothing under the rows kept
+        f = validate_filters({"variable_codes": codes, **f}, book)
+        assert f["trimmed"] is None and f["dropped"] > 0
+    two = codes + ["B01003_001E"]
+    f = validate_filters({"variable_codes": two}, pd.DataFrame({"variable_code": two, "label": labels + ["Total"]}))
+    assert f["trimmed"] is None and f["dropped"] > 0
+
+
+def test_an_answer_cut_to_the_broadest_groups_is_written_in_code():
+    codes, labels = language_table()
+    out = make_outputs()
+    pd.DataFrame({"topic": "language", "dataset": "acs/acs5", "year": 2022, "group_key": "b16004",
+                  "sub_theme": "Language", "variable_code": codes, "label": labels}
+                 ).to_csv(out / "codebooks" / "language_codebook.csv", index=False)
+    d = out / "testcity" / "language" / "2022"
+    d.mkdir(parents=True)
+    vals = {c: [10 * i or 1000] for i, c in enumerate(codes)}
+    vals[codes[45]] = [None]  # a figure the Census left out
+    pd.DataFrame({"GEOID": ["2500001"], "NAME": ["Test city"], **vals}).to_csv(d / "place.csv", index=False)
+    q = "Age by Language Spoken at Home by Ability to Speak English"
+    # Given the title and the age groups alone, the model said the data "does not include" language: no answer step
+    llm = scripted({"variable_codes": codes, "denominator": codes[0]})
+    r = ask(q, city="testcity", topic="language", outputs=out, llm=llm)
+    assert len(llm.seen) == 1 and r["answer"] == (
+        f'"{q}" covers 66 Census figures, more than one answer can show, so these are only its broadest groups:\n\n'
+        "Test city:\n\n- Total: 1,000\n- 5 to 17 years: 10 (1%)\n- 18 to 64 years: 230 (23%)\n"
+        "- 65 years and over: not available\n\nAsk about one of these groups for more detail.")
+    llm = scripted({"variable_codes": codes[1:4]}, "Fine.")  # under the limit: answered by the model as before
+    assert ask(q, city="testcity", topic="language", outputs=out, llm=llm)["answer"] == "Fine." and len(llm.seen) == 2
+
+
+def test_table_titles_pasted_one_per_line_are_asked_one_by_one():
+    import chatbot.census_chat as cc
+    old, cc.MAX_VARS = cc.MAX_VARS, 1  # two tables' codes: over the limit the way six pasted titles are
+    try:
+        llm = scripted({"variable_codes": [POP, AGE]}, {"questions": ["Total population", "Median age"]},
+                       {"variable_codes": [POP]}, "1,000 people.", {"variable_codes": [AGE]}, "30.5 years.")
+        r = ask("Total population\nMedian age", city="testcity", outputs=make_outputs(), llm=llm)
+        assert r["answer"] == "1,000 people.\n\n30.5 years." and len(llm.seen) == 6
+        llm = scripted({"variable_codes": [POP, AGE]})  # one line, even with an "and" in it, is one question
+        r = ask("Total population and median age", city="testcity", outputs=make_outputs(), llm=llm)
+        assert r["answer"].startswith("That question needs 2 Census variables") and len(llm.seen) == 1
+    finally:
+        cc.MAX_VARS = old
 
 
 def test_answer_prompt_example_is_not_a_real_answer():

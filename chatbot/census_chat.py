@@ -276,8 +276,17 @@ def validate_filters(f: dict, codebook: pd.DataFrame) -> dict:
     # it must never be added to them: the total plus the twelve 65-and-over rows came to 96,495, not 8,428.
     if len(valid) > cap or f.get("aggregate") == "sum":
         valid = [c for c in valid if not (c == f"{table(c)}_001E" and sum(table(o) == table(c) for o in valid) > 1)]
-    codes = valid[:cap]
+    labels = dict(zip(codebook["variable_code"], codebook["label"].astype(str)))
     level = f.get("geo_level") if f.get("geo_level") in GEO_LEVELS else "place"
+    trimmed = None
+    # Still too long, as a plain list from one table for one area: its broadest groups are listed, in code. Never a
+    # sum, ranking or threshold, whose figures would change if rows were left out.
+    if (len(valid) > cap and (level == "place" or len(f.get("geoids") or []) == 1)
+            and not any(f.get(k) for k in ("aggregate", "across", "threshold", "order"))):
+        kept = broadest(valid, labels, cap)
+        if kept:
+            trimmed, valid = len(valid), kept
+    codes = valid[:cap]
     order = f.get("order") if f.get("order") in ("asc", "desc") else None
     top_n = f.get("top_n")
     top_n = min(int(top_n), MAX_ROWS) if isinstance(top_n, (int, float)) and top_n > 0 else None
@@ -292,7 +301,6 @@ def validate_filters(f: dict, codebook: pd.DataFrame) -> dict:
         across = None
     if across and not top_n:  # one figure for every matching area: the default top 5 must not cut it short
         order = None
-    labels = dict(zip(codebook["variable_code"], codebook["label"].astype(str)))
     if across == "sum" and any(NOT_ADDITIVE.search(labels.get(c, "")) for c in codes):
         across = None  # the areas come back one by one instead
     geoids = [str(g) for g in f.get("geoids") or []][:50]
@@ -317,7 +325,7 @@ def validate_filters(f: dict, codebook: pd.DataFrame) -> dict:
     return {"variable_codes": codes, "geo_level": level, "geoids": geoids, "order": order,
             "top_n": top_n, "denominator": den, "aggregate": agg, "threshold": th, "across": across,
             "unanswerable": bool(f.get("unanswerable")) or not codes,
-            "combination": f.get("combination") is True,
+            "combination": f.get("combination") is True, "trimmed": trimmed,
             # Codes cut by the limit: a partial total would be a wrong number, so ask() declines.
             "dropped": len(valid) - len(codes)}
 
@@ -359,6 +367,25 @@ def cross_tables(topic: str, config_dir: Path = ROOT / "config" / "topics") -> l
 
 def table(code: str) -> str:
     return code.split("_")[0]
+
+
+def broadest(codes: list, labels: dict, cap: int) -> list | None:
+    """One table's rows cut to the broadest levels that fit in cap ("5 to 17 years" before "5 to 17 years: Speak
+    Spanish"), so a whole table ("Age by Language Spoken at Home by Ability to Speak English") gets its top groups
+    instead of a decline. None when it can't be cut that way."""
+    if any(table(c) != table(codes[0]) for c in codes):
+        return None
+    depth = {c: labels[c].count(LEVEL_SEP) for c in codes}
+    keep = []
+    for d in sorted(set(depth.values())):
+        level = [c for c in codes if depth[c] == d]
+        if len(keep) + len(level) > cap:
+            break
+        keep += level
+    # One row is only the group just asked about, and rows with nothing under them leave nothing more to ask about
+    if len(keep) < 2 or not any(labels[o].startswith(labels[c] + LEVEL_SEP) for c in keep for o in codes):
+        return None
+    return [c for c in codes if c in keep]
 
 
 # ---------------------------------------------------------------------------
@@ -607,6 +634,18 @@ def describe(f: dict, rows: pd.DataFrame | None = None) -> str:
     return s
 
 
+def listing(rows: pd.DataFrame, of: int, question: str) -> str:
+    """The answer for rows cut to a table's broadest groups: each row as it is. The question heads it, so each of
+    several pasted titles can be told apart."""
+    parts = [f'"{" ".join(question.split()).rstrip("?.!")}" covers {of} Census figures, more than one answer can '
+             "show, so these are only its broadest groups:"]
+    for name, d in rows.groupby("NAME", sort=False):
+        parts.append(f"{name}:\n" + "".join(f"\n- {label}: {num(v) or 'not available'}"
+                                            + (f" ({num(p)}%)" if pd.notna(p) else "")
+                                            for label, v, p in zip(d.label, d.value, d.pct)))
+    return "\n\n".join(parts + ["Ask about one of these groups for more detail."])
+
+
 def for_prompt(rows: pd.DataFrame) -> str:
     """Rows as tab-separated text with readable numbers: 88067.0 -> 88,067, 31.5 stays 31.5."""
     out = rows.copy()
@@ -624,20 +663,25 @@ def ask(question: str, city: str = "lawrence", topic: str = "demographics", year
     filters = parse_question(question, codebook, city, year, llm)
     if filters["order"] and not filters["top_n"] and ALL_AREAS.search(question):
         filters["top_n"] = MAX_ROWS  # "all 18 tracts, lowest first" ranks every area, not the default 5
+    compound = bool(COMPOUND.search(question))
+
+    def declined(r: dict, several: bool = compound) -> dict:  # nothing answers the whole message: ask its parts
+        if _split and _hop and several:
+            qs = split_question(question, llm)
+            if len(qs) > 1:
+                return combine([ask(q, city, topic, year, llm, outputs, _split=False)
+                                for q in qs[:MAX_PARTS]], qs)
+        return r
     if filters["dropped"]:
         n = len(filters["variable_codes"]) + filters["dropped"]
-        return {"filters": filters, "rows": 0, "topic": topic, "data": None,
-                "answer": f"That question needs {n} Census variables at once, more than this chatbot can "
-                          f"combine (at most {MAX_SUM_VARS} in a total, {MAX_VARS} otherwise). "
-                          "Please ask about a narrower group."}
+        # Table titles pasted one per line land here: each is then asked on its own. One line, even with an "and"
+        # in it ("5 Years and Over"), is one question.
+        return declined({"filters": filters, "rows": 0, "topic": topic, "data": None,
+                         "answer": f"That question needs {n} Census variables at once, more than this chatbot can "
+                                   f"combine (at most {MAX_SUM_VARS} in a total, {MAX_VARS} otherwise). "
+                                   "Please ask about a narrower group."},
+                        several=sum(1 for line in question.splitlines() if line.strip()) > 1)
     if filters["unanswerable"]:
-        def declined(r: dict) -> dict:  # no topic answers the whole message: try its questions one by one
-            if _split and _hop and COMPOUND.search(question):
-                qs = split_question(question, llm)
-                if len(qs) > 1:
-                    return combine([ask(q, city, topic, year, llm, outputs, _split=False)
-                                    for q in qs[:MAX_PARTS]], qs)
-            return r
         # Only the first topic asks where else to look; after one hop the answer is final.
         # A combination may stay in its own topic (its list of published combinations is the useful one), so the
         # router sees that topic too; any other miss is routed among the other topics only, as before.
@@ -667,6 +711,10 @@ def ask(question: str, city: str = "lawrence", topic: str = "demographics", year
                              "answer": f"The {topic} data doesn't cover that question."})
         return {"filters": filters, "rows": 0, "topic": topic, "answer": answer, "data": None}
     rows = run_query(con, filters)
+    if filters["trimmed"]:  # written in code: given a table's title and only its broadest groups, the answer step
+        # said the data "does not include" the rest and gave no number, for each of the 5 language titles cut
+        return {"filters": filters, "rows": len(rows), "topic": topic, "answer": listing(rows, filters["trimmed"], question),
+                "data": rows}
     extra = (CHART_LINE if charted else "") + (ACROSS_LINE if filters["across"] else "")
     answer = llm(ANSWER_PROMPT.format(year=year, city=city, question=question, chart=extra,
                                       scope=describe(filters, rows), rows=for_prompt(rows)))

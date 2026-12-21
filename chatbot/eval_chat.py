@@ -1,4 +1,4 @@
-"""Live evaluation: ask the chatbot 26 questions and check each answer against a value computed
+"""Live evaluation: ask the chatbot 38 questions and check each answer against a value computed
 directly from the CSVs with pandas (not through the chatbot's SQL).
 
 Needs Gemini access (see README, Step 5) and the Lawrence 2022 `demographics` topic. Questions about other topics
@@ -7,7 +7,7 @@ Needs Gemini access (see README, Step 5) and the Lawrence 2022 `demographics` to
     python main.py --city lawrence --topic demographics --year 2022 --geo all
     python -m chatbot.eval_chat [outputs/eval_results.jsonl]
 
-Makes about 50 Gemini calls; overload/quota errors are retried, so a run can take 10-20 minutes.
+Makes about 90 Gemini calls; overload/quota errors are retried, so a run can take 10-20 minutes.
 """
 import json, re, sys, time
 from pathlib import Path
@@ -81,6 +81,15 @@ CASES = [
      [tr("2516").B01001_003E + tr("2516").B01001_027E]),
     ("age65_sum", "num", "How many Lawrence residents are 65 or older?", [P[AGE65].sum()]),
     ("bg_top", "num", "What is the population of the most populous block group in Lawrence?", [B.B01001_001E.max()]),
+    # One figure for several areas together: the query computes it, the answer step only quotes it.
+    ("tracts_combined", "num", "What is the combined population of census tracts 2501 and 2502?",
+     [tr("2501").B01001_001E + tr("2502").B01001_001E]),
+    ("tract_avg_pop", "num", "What is the average population of a census tract in Lawrence?", [round(T.B01001_001E.mean(), 1)]),
+    ("tract_median_pop", "num", "What is the median population of Lawrence's census tracts?", [T.B01001_001E.median()]),
+    ("tract_count", "num", "How many census tracts are there in Lawrence?", [len(T)]),
+    ("tracts_over_5000", "num", "How many census tracts in Lawrence have more than 5,000 residents?",
+     [(T.B01001_001E > 5000).sum()]),
+    ("bg_avg_pop", "num", "What is the average population of a block group in Lawrence?", [round(B.B01001_001E.mean(), 1)]),
     ("unemployment", *_q("What is the unemployment rate in Lawrence?",
         *if_have("economic", "num", lambda: [pct(place("economic").B23025_005E, place("economic").B23025_003E)]))),
     ("income", *_q("What is the median household income in Lawrence?",
@@ -103,8 +112,12 @@ CASES = [
     ("offtopic", "decline", "What's the weather in Lawrence today?", None),
 ]
 
-def nums(text):
-    return [float(x.replace(",", "")) for x in re.findall(r"\d[\d,]*\.?\d*", text)]
+WORDS = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+         "seventeen eighteen nineteen twenty").split()
+
+def nums(text):  # a count may be spelled out: "Nine census tracts have more than 5,000 residents."
+    return ([float(x.replace(",", "")) for x in re.findall(r"\d[\d,]*\.?\d*", text)]
+            + [float(WORDS.index(w)) for w in re.findall(r"[a-z]+", text.lower()) if w in WORDS])
 
 def has(text, v):
     return any(abs(n - float(v)) <= (0.051 if float(v) != int(float(v)) or "%" in text else 0.5) for n in nums(text))

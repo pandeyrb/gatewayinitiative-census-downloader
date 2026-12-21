@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -39,9 +40,13 @@ GEO_LEVELS = ("place", "tract", "block_group")
 VERTEX_MODEL, API_KEY_MODEL = "gemini-2.5-flash", "gemini-3.5-flash-lite"
 CENSUS_NA_BELOW = -222222222  # same cut as downloader/census_client.py: Census annotation codes
 MAX_VARS = 12
+AREA_WORD = r"(?:tracts?|block\s+groups?|areas?|neighbou?rhoods?|tractos?|zonas?)\b"
+# The question is about tracts or block groups, not only the city. In Spanish also "barrios", "sectores censales".
+AREA_WORDS = re.compile(r"\b(?:barrios?|vecindarios?|sector(?:es)?\s+censal(?:es)?|grupos?\s+de\s+bloques?)\b|\b"
+                        + AREA_WORD, re.I)
 # "all 18 tracts", "every census tract", "cada tracto"; not "all workers" or "each race".
 ALL_AREAS = re.compile(r"\b(?:all|every|each|todos|todas|cada)\s+(?:(?:of|the|los|las|\d+)\s+)*(?:census\s+)?"
-                       r"(?:tracts?|block\s+groups?|areas?|neighbou?rhoods?|tractos?|zonas?)\b", re.I)
+                       + AREA_WORD, re.I)
 # A sum comes back as one row per area, so it can take more codes: "aged 18 to 64" needs 26 rows of B01001.
 MAX_SUM_VARS = 48
 # Joins the levels of a Census label, Census-style ("Median gross rent: 2 bedrooms"). Not " > ": the
@@ -51,6 +56,16 @@ LEVEL_SEP = ": "
 LIMITED_ENGLISH = """Limited English: the Census counts everyone who speaks English "well", "not well" or "not at all"
 as speaking English "less than very well"."""
 MAX_ROWS = 60
+# One exact figure for several areas together. The query computes it, because the answer step gets it wrong:
+# asked for the average tract population it added and divided 18 rows itself and said 5,448 (it is 4,892.6).
+ACROSS = {"sum": "Sum", "avg": "Average", "median": "Median", "count": "Number of areas"}
+OPS = {">": "above", ">=": "at least", "<": "below", "<=": "at most"}  # the only operators written into the SQL
+AREAS = {"place": "place", "tract": "census tract", "block_group": "block group"}
+# Medians, averages and Census percents don't add up across areas ("combined median income" is not a number).
+# Case matters: "Less than 10.0 percent" (B25070) and "Other means" (B08301) are counts.
+NOT_ADDITIVE = re.compile(r"\b(Median|Average|Mean|Percent|Gini|Per capita)\b")
+# Ends the retry prompt after an unreadable JSON reply; gemini() answers a prompt ending in it in JSON mode.
+JSON_RETRY = "\n\nReply with one valid JSON object and nothing else."
 
 
 # ---------------------------------------------------------------------------
@@ -160,25 +175,52 @@ Return only JSON with these keys:
   "unanswerable": true if no codebook variable fits, else false
   "combination": true when the question combines characteristics and no single variable here covers
       all of them together (set unanswerable true as well), else false
-Default geo_level to "place" unless the question is about neighborhoods, tracts or block groups.
+Default geo_level to "place" unless the question is about neighborhoods, tracts or block groups.{areas}
 
 Question: {question}"""
+
+# Only a question that mentions tracts, block groups or neighborhoods gets these two keys (they mean nothing for
+# the city as a whole), so every other parse prompt is unchanged.
+AREA_KEYS = """
+Two more keys, for a question about several census tracts or block groups at once (else null):
+  "threshold": keeps only the areas above or below a number.
+      "tracts with more than 5,000 residents": {"op": ">", "value": 5000}
+      "block groups where under 20% of people rent": {"op": "<", "value": 20} (a percent is written 20, never 0.2)
+      op is ">", ">=", "<" or "<=". The number is compared with the first variable: its percent when denominator
+      is set, the total when aggregate is "sum".
+  "across": when the answer is ONE figure for those areas as a group, not one per area: "sum" (their combined
+      total), "avg" (the average area), "median" (the middle area) or "count" (how many areas there are, or how
+      many pass the threshold). It is computed exactly.
+      "How many census tracts are there?" is answerable: across "count" at tract level with the first code of
+      the codebook.
+If these two keys cannot express the condition (a range with two ends, one variable compared with another, or with
+the city's figure), leave both null: the question is still answerable from the areas' rows."""
 
 
 CENSUS_CODE = re.compile(r"(?<![$\d.,])(\d{4}\.\d{2})\b|\b(\d{6}-\d)\b")  # tract "2505.00", block group "250200-2"
 
 
-def parse_question(question: str, codebook: pd.DataFrame, city: str, year: int, llm) -> dict:
-    lines = "\n".join(f"{r.variable_code} | {r.sub_theme} | {r.universe} | {r.label}"
-                      for r in codebook.itertuples())
-    raw = llm(PARSE_PROMPT.format(city=city, year=year, codebook=lines,
-                                  max_vars=MAX_VARS, question=question))
+def _json(raw: str | None):
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip())
     try:
-        parsed = json.loads(raw)
+        return json.loads(raw)
+    except json.JSONDecodeError:  # Gemini sometimes drops a stray non-ASCII token ("]" preceded by a Malayalam glyph); every field is ASCII
+        return json.loads(re.sub(r"[^\x00-\x7f]", "", raw))
+
+
+def parse_question(question: str, codebook: pd.DataFrame, city: str, year: int, llm, area_keys: bool = True) -> dict:
+    lines = "\n".join(f"{r.variable_code} | {r.sub_theme} | {r.universe} | {r.label}"
+                      for r in codebook.itertuples())
+    areas = AREA_KEYS if area_keys and (AREA_WORDS.search(question) or CENSUS_CODE.search(question)) else ""
+    prompt = PARSE_PROMPT.format(city=city, year=year, codebook=lines, max_vars=MAX_VARS, question=question,
+                                 areas=areas)
+    try:
+        parsed = _json(llm(prompt))
     except json.JSONDecodeError:
-        try:  # Gemini sometimes drops a stray non-ASCII token ("]" preceded by a Malayalam glyph); every field is ASCII
-            parsed = json.loads(re.sub(r"[^\x00-\x7f]", "", raw))
+        # Temperature is 0, so the same prompt gets the same broken reply ("How many census tracts in Lawrence have
+        # more than 5,000 residents?" came back without its "]" every time). The retry prompt is answered in JSON mode.
+        try:
+            parsed = _json(llm(prompt + JSON_RETRY))
         except json.JSONDecodeError as e:
             raise GeminiUnavailable("Gemini sent back an unreadable reply; please try again.") from e
     if isinstance(parsed, list) and len(parsed) == 1:
@@ -190,7 +232,12 @@ def parse_question(question: str, codebook: pd.DataFrame, city: str, year: int, 
     tracts, groups = [t for t, _ in found if t], [g for _, g in found if g]
     if not parsed.get("geoids") and not parsed.get("unanswerable") and bool(tracts) != bool(groups):
         parsed = {**parsed, "geoids": tracts or groups, "geo_level": "tract" if tracts else "block_group"}
-    return validate_filters(parsed, codebook)
+    filters = validate_filters(parsed, codebook)
+    # The two area keys must never cost an answer: "How many census tracts have more owners than renters?" was
+    # declined with them in the prompt and is answered (2) without. Such a question is parsed again as before.
+    if areas and filters["unanswerable"]:
+        return parse_question(question, codebook, city, year, llm, area_keys=False)
+    return filters
 
 
 ROUTE_PROMPT = """A question about US Census ACS data for {city} isn't covered by the '{topic}' topic.
@@ -225,18 +272,39 @@ def validate_filters(f: dict, codebook: pd.DataFrame) -> dict:
     known = set(codebook["variable_code"])
     valid = [c for c in f.get("variable_codes") or [] if c in known]
     cap = MAX_SUM_VARS if f.get("aggregate") == "sum" else MAX_VARS
-    if len(valid) > cap:  # a table's own total listed beside its rows adds nothing: drop it before declining
+    # A table's own total listed beside its rows adds nothing to a list (drop it before declining), and in a sum
+    # it must never be added to them: the total plus the twelve 65-and-over rows came to 96,495, not 8,428.
+    if len(valid) > cap or f.get("aggregate") == "sum":
         valid = [c for c in valid if not (c == f"{table(c)}_001E" and sum(table(o) == table(c) for o in valid) > 1)]
     codes = valid[:cap]
     level = f.get("geo_level") if f.get("geo_level") in GEO_LEVELS else "place"
     order = f.get("order") if f.get("order") in ("asc", "desc") else None
     top_n = f.get("top_n")
     top_n = min(int(top_n), MAX_ROWS) if isinstance(top_n, (int, float)) and top_n > 0 else None
+    try:  # {"op": ">", "value": 5000}; "5,000" and "40%" are read as numbers, anything else is no threshold
+        th = {"op": f["threshold"]["op"], "value": float(str(f["threshold"]["value"]).replace(",", "").rstrip("%"))}
+        th = th if th["op"] in OPS and math.isfinite(th["value"]) else None
+    except (KeyError, TypeError, ValueError):
+        th = None
+    across = f.get("across") if f.get("across") in tuple(ACROSS) else None
+    # A threshold that didn't validate must not turn into a count of every area.
+    if level == "place" or (f.get("threshold") is not None and th is None):
+        across = None
+    if across and not top_n:  # one figure for every matching area: the default top 5 must not cut it short
+        order = None
+    labels = dict(zip(codebook["variable_code"], codebook["label"].astype(str)))
+    if across == "sum" and any(NOT_ADDITIVE.search(labels.get(c, "")) for c in codes):
+        across = None  # the areas come back one by one instead
     geoids = [str(g) for g in f.get("geoids") or []][:50]
+    # One area, or areas the question names, are never filtered away: their rows answer it. "Does tract 2501 have
+    # more than 5,000 residents?" came back empty, and the answer said that no tract in the city has.
+    if level == "place" or (geoids and not across):
+        th = None
+    if th and order and not top_n:  # every area past the threshold is listed, not only the top 5
+        top_n = MAX_ROWS
     if geoids and order and top_n in (None, 1):  # "2503 or 2510, which is bigger?": every named area comes back;
         top_n = max(top_n or 5, len(geoids))         # "top 2 of these six" keeps 2
     den = f.get("denominator")
-    labels = dict(zip(codebook["variable_code"], codebook["label"].astype(str)))
     percents = any("Percent" in labels.get(c, "") for c in codes)  # Census percent columns (S1810_C03_*)
     # A share is only meaningful against a total from the same table (same universe), and a Census
     # percent is a share already: dividing it again gives nonsense.
@@ -247,7 +315,7 @@ def validate_filters(f: dict, codebook: pd.DataFrame) -> dict:
     agg = "sum" if (f.get("aggregate") == "sum" and len(codes) > 1 and not percents  # percents don't add up
                     and len({table(c) for c in codes}) == 1) else None
     return {"variable_codes": codes, "geo_level": level, "geoids": geoids, "order": order,
-            "top_n": top_n, "denominator": den, "aggregate": agg,
+            "top_n": top_n, "denominator": den, "aggregate": agg, "threshold": th, "across": across,
             "unanswerable": bool(f.get("unanswerable")) or not codes,
             "combination": f.get("combination") is True,
             # Codes cut by the limit: a partial total would be a wrong number, so ask() declines.
@@ -298,10 +366,18 @@ def table(code: str) -> str:
 # ---------------------------------------------------------------------------
 
 def run_query(con, f: dict) -> pd.DataFrame:
-    """Requested rows, plus pct = 100 * value / denominator for same-table variables."""
+    """Requested rows, plus pct = 100 * value / denominator for same-table variables.
+
+    With f["across"], the matching areas come back as one row per variable for all of them together.
+    """
     codes, den, level = f["variable_codes"], f["denominator"], f["geo_level"]
+    across, th = f.get("across"), f.get("threshold")
+    if th and th["op"] not in OPS:  # the operator is written into the SQL, so it is checked here as well
+        raise ValueError(f"unknown threshold operator: {th['op']!r}")
     key = "pct" if den else "value"
     marks = ",".join("?" * len(codes))
+    # With across, the per-area query below is the CTE that the one figure is computed from.
+    select = ", picked AS (SELECT * FROM scored WHERE TRUE" if across else "SELECT * FROM scored WHERE TRUE"
     if f.get("aggregate") == "sum":
         # One SUM row per area. If any part is suppressed (NULL) the total is NULL, not an undercount.
         rank_code = "SUM"
@@ -313,7 +389,7 @@ def run_query(con, f: dict) -> pd.DataFrame:
             f"  FROM obs WHERE geo_level = ? AND variable_code IN ({marks}) GROUP BY geo_level, GEOID, NAME),",
             "scored AS (SELECT s.*, round(100 * s.value / nullif(d.den, 0), 1) AS pct",
             "  FROM s LEFT JOIN d USING (GEOID))",
-            "SELECT * FROM scored WHERE TRUE",
+            select,
         ]
         params: list = [level, den, level, *codes]
     else:
@@ -326,7 +402,7 @@ def run_query(con, f: dict) -> pd.DataFrame:
             "       THEN round(100 * o.value / nullif(d.den, 0), 1) END AS pct",
             "  FROM obs o LEFT JOIN d USING (GEOID)",
             f"  WHERE o.geo_level = ? AND o.variable_code IN ({','.join('?' * len(wanted))}))",
-            "SELECT * FROM scored WHERE TRUE",
+            select,
         ]
         params = [level, den, table(den) if den else None, den, level, *wanted]
     geo_sql, geo_params = "", []
@@ -337,9 +413,13 @@ def run_query(con, f: dict) -> pd.DataFrame:
         for g in f["geoids"]:
             code = re.sub(r"\D", "", g)
             geo_params += [g, f"%{g}%", f"%{code}" if len(code) >= 6 else g]
-        sql.append(geo_sql)
-        params += geo_params
-    order = ""
+    if th and across != "count":
+        # Only areas on the asked side of the number (the ranking variable's value, or its share). A count keeps
+        # every area and counts the ones that pass, so its row can say how many areas have no value.
+        geo_sql += f" AND GEOID IN (SELECT GEOID FROM scored WHERE variable_code = ? AND {key} {th['op']} ?)"
+        geo_params += [rank_code, th["value"]]
+    sql.append(geo_sql)
+    params += geo_params
     if f["order"]:
         # Rank areas by the first requested variable (its share when a denominator is set), among the named
         # areas if any, and return them in rank order with the ranking variable first. rank() keeps every
@@ -348,11 +428,60 @@ def run_query(con, f: dict) -> pd.DataFrame:
         sql.append(f"AND GEOID IN (SELECT GEOID FROM (SELECT GEOID, rank() OVER (ORDER BY {key} {direction}) AS r "
                    f"FROM scored WHERE variable_code = ? AND {key} IS NOT NULL {geo_sql}) WHERE r <= ?)")
         params += [rank_code, *geo_params, f["top_n"] or 5]
+    if across:
+        return _across(con, sql, params, f, key, rank_code)
+    order = ""
+    if f["order"]:
         order = f"CASE WHEN variable_code = ? THEN 0 ELSE 1 END, {key} {direction}, "
         params.append(rank_code)
     sql.append(f"ORDER BY {order}GEOID, variable_code LIMIT ?")
     params.append(MAX_ROWS * MAX_VARS)
     return con.execute(" ".join(sql), params).df()
+
+
+def _across(con, sql: list, params: list, f: dict, key: str, rank_code: str) -> pd.DataFrame:
+    """One row per variable for all the picked areas together: their sum, average, median, or how many there are."""
+    across, th, level, counted = f["across"], f.get("threshold"), f["geo_level"], f["across"] == "count"
+    complete = "count(p.value) = count(*)"
+    figure, share = {
+        # Like a sum of variables: one suppressed area makes the total missing, never an undercount.
+        "sum": (f"CASE WHEN {complete} THEN sum(p.value) END",
+                f"CASE WHEN count(p.pct) > 0 AND {complete} AND count(d.den) = count(*) "
+                "THEN round(100 * sum(p.value) / nullif(sum(d.den), 0), 1) END"),
+        # The average area, beside the share of all of them together: a mean of the areas' percents would count a
+        # tract of 1,500 people as much as one of 8,500.
+        "avg": ("round(avg(p.value), 1)",
+                "CASE WHEN count(p.pct) > 0 THEN round(100 * sum(p.value) FILTER (WHERE d.den IS NOT NULL) "
+                "/ nullif(sum(d.den) FILTER (WHERE p.value IS NOT NULL), 0), 1) END"),
+        "median": ("median(p.value)", "round(median(p.pct), 1)"),
+        "count": (f"count(*) FILTER (WHERE p.{key} {th['op']} ?)" if th else "count(*)", "CAST(NULL AS DOUBLE)"),
+    }[across]
+    sql.append(f") SELECT p.variable_code, p.label, count(*) AS n, count(p.{key if counted else 'value'}) AS k, "
+               f"{figure} AS value, {share} AS pct FROM picked p LEFT JOIN d USING (GEOID) "
+               + ("WHERE p.variable_code = ? " if counted else "") + "GROUP BY p.variable_code, p.label "
+               "ORDER BY p.variable_code")
+    if counted:  # placeholders in the order they appear: the threshold in the count, then the one variable counted
+        params = params + ([th["value"]] if th else []) + [rank_code]
+    out = con.execute(" ".join(sql), params).df()
+    names, labels = [], []
+    # "tracts 2501 and 9999 combined": the figure must not pass for both when only one of them is in the data.
+    # Not when a threshold or "top 3" narrows the named areas: fewer of them is then the answer, not a gap.
+    # shortcut: compares areas matched with codes named, so a missing tract goes unflagged at block-group level
+    # (one tract code matches several block groups); count the matches per named code when that matters.
+    named = 0 if f["order"] or (th and not counted) else len(f["geoids"])
+    for r in out.itertuples():
+        missing = 0 if counted and not th else r.n - r.k  # a plain count of areas doesn't depend on their values
+        names.append(f"{r.n} {AREAS[level]}{'' if r.n == 1 else 's'}" + (f" of the {named} named" if r.n < named else "")
+                     + (f", {missing} with no value" if missing else ""))
+        if not counted:
+            labels.append(f"{ACROSS[across]} across areas of: {r.label}")
+        elif th:
+            labels.append(f"{ACROSS[across]} where {'the pct of ' if key == 'pct' else ''}{r.label} is "
+                          f"{OPS[th['op']]} {num(th['value'])}")
+        else:
+            labels.append(ACROSS[across])
+    return pd.DataFrame({"geo_level": level, "GEOID": "", "NAME": names, "variable_code": out.variable_code,
+                         "label": labels, "value": out.value.astype(float), "pct": out.pct})
 
 
 # ---------------------------------------------------------------------------
@@ -427,6 +556,20 @@ def combine(parts: list[dict], questions: list[str]) -> dict:
 # Only chart questions get this line, so every other answer prompt is unchanged.
 CHART_LINE = ("\nThe page draws these rows as a chart under your answer: never say a chart or graph "
               "can't be made, just answer in words.")
+# Only answers built from an across-areas figure get this line.
+ACROSS_LINE = ("\nEach row below is one exact figure for several areas together, not one area: NAME says how many "
+               "areas it covers and how many of them have no value, and label says which figure (sum, average, "
+               "median or number of areas). Quote it; never add, average or count yourself. A blank sum means an "
+               "area has no value, so the total is not available. An average or median covers only the areas with a "
+               "value, counts each of them equally, and is not the figure for those areas combined. pct on a sum or "
+               "average row is the percent for those areas together; on a median row it is the middle area's percent. "
+               'If NAME says "of the N named", some of the areas the question names are not in the data: say so, '
+               "and never give the figure as if it covered them all.")
+
+
+def num(v) -> str:
+    """Readable number: 88067.0 -> 88,067, 31.5 stays 31.5, missing is blank."""
+    return "" if pd.isna(v) else f"{v:,.0f}" if float(v).is_integer() else f"{v:,}"
 
 
 def describe(f: dict, rows: pd.DataFrame | None = None) -> str:
@@ -438,11 +581,17 @@ def describe(f: dict, rows: pd.DataFrame | None = None) -> str:
         s += "; summed into one SUM row per area (exact total)"
     if f["denominator"]:
         s += f"; pct = % of {f['denominator']}"
+    across, th = f.get("across"), f.get("threshold")
+    by = "pct of " if f["denominator"] else ""
+    what = "SUM" if f.get("aggregate") == "sum" else "".join(f["variable_codes"][:1])
+    # An across row stands for many areas, so the rows don't show how many matched.
+    got = rows.GEOID.nunique() if rows is not None and not across else None
+    only = f"where {by}{what} is {OPS[th['op']]} {num(th['value'])}" if th else ""
+    if th and across != "count":
+        s += f"; only areas {only}" + (f" ({got} matched)" if got is not None and not f["order"] else "")
     if f["order"]:
         word = "highest" if f["order"] == "desc" else "lowest"
-        by = "pct of " if f["denominator"] else ""
-        what = "SUM" if f.get("aggregate") == "sum" else f["variable_codes"][0]
-        n, got = f["top_n"] or 5, rows.GEOID.nunique() if rows is not None else None
+        n = f["top_n"] or 5
         if got is not None and got < n:  # fewer areas exist (or have a value) than asked: don't imply more
             s += f"; all {got} areas that matched and have a value, sorted {word} {by}{what} first"
         else:
@@ -450,15 +599,18 @@ def describe(f: dict, rows: pd.DataFrame | None = None) -> str:
             s += f"; the {n} areas with the {word} {by}{what} {pool}, sorted"
             if got is not None and got > n:
                 s += f" ({got} areas: those tied at the cutoff are all included)"
+    if across == "count":
+        s += f"; the row is the exact number of these areas{' ' + only if th else ''}, counted by the query"
+    elif across:
+        s += (f"; the areas are not listed: each row is the exact {ACROSS[across].lower()} of one variable across "
+              "them all, computed by the query")
     return s
 
 
 def for_prompt(rows: pd.DataFrame) -> str:
     """Rows as tab-separated text with readable numbers: 88067.0 -> 88,067, 31.5 stays 31.5."""
-    def fmt(v):
-        return "" if pd.isna(v) else f"{v:,.0f}" if float(v).is_integer() else f"{v:,}"
     out = rows.copy()
-    out["value"] = out["value"].map(fmt)
+    out["value"] = out["value"].map(num)
     return out.to_csv(index=False, sep="\t")  # tabs: no quotes around "88,067"
 
 
@@ -515,7 +667,8 @@ def ask(question: str, city: str = "lawrence", topic: str = "demographics", year
                              "answer": f"The {topic} data doesn't cover that question."})
         return {"filters": filters, "rows": 0, "topic": topic, "answer": answer, "data": None}
     rows = run_query(con, filters)
-    answer = llm(ANSWER_PROMPT.format(year=year, city=city, question=question, chart=CHART_LINE if charted else "",
+    extra = (CHART_LINE if charted else "") + (ACROSS_LINE if filters["across"] else "")
+    answer = llm(ANSWER_PROMPT.format(year=year, city=city, question=question, chart=extra,
                                       scope=describe(filters, rows), rows=for_prompt(rows)))
     answer = (answer or "").strip() or "Sorry, no answer came back from Gemini; please try again."
     return {"filters": filters, "rows": len(rows), "topic": topic, "answer": answer, "data": rows}
@@ -573,12 +726,16 @@ def gemini(waits=RETRY_WAITS, sleep=None):
         raise GeminiUnavailable("No Gemini access: set GOOGLE_CLOUD_PROJECT (Vertex AI) or "
                                 "GEMINI_API_KEY in .env.")
     cfg = types.GenerateContentConfig(temperature=0)
+    # JSON mode cannot return broken JSON, but it words some filters differently, so only the retry after an
+    # unreadable reply uses it and every question that parses today keeps its parse.
+    json_cfg = types.GenerateContentConfig(temperature=0, response_mime_type="application/json")
     sleep = sleep or time.sleep
 
     def call(prompt):
         for i, wait in enumerate((*waits, None)):
             try:
-                return client.models.generate_content(model=model, contents=prompt, config=cfg).text
+                return client.models.generate_content(model=model, contents=prompt,
+                                                      config=json_cfg if prompt.endswith(JSON_RETRY) else cfg).text
             except GoogleAuthError as e:  # missing, unreadable or revoked service-account key
                 raise GeminiUnavailable(f"Vertex AI sign-in failed ({e}); check "
                                         "GOOGLE_APPLICATION_CREDENTIALS.") from e

@@ -82,7 +82,7 @@ census_downloader/
 │   ├── test_census_chat.py           # Offline tests (fake model, synthetic CSVs)
 │   ├── test_app.py                   # Offline tests for the chat page (Streamlit AppTest)
 │   ├── test_chart.py                 # Offline tests for the charts
-│   └── eval_chat.py                  # Live 32-question evaluation against the Lawrence CSVs
+│   └── eval_chat.py                  # Live 38-question evaluation against the Lawrence CSVs
 │
 ├── tests/
 │   ├── test_pipeline_failures.py     # Offline downloader failure/exit-code tests
@@ -261,6 +261,16 @@ python -m chatbot.census_chat --show-filters "How many households speak only Eng
 - Supports city and tract lookups, rankings, percentages of a same-table total, and sums of several
   variables (for example all age groups 65+). A ranking of named tracts ("2502, 2507 and 2514 by rent")
   ranks only those tracts, and areas tied at the cutoff are all listed.
+- One figure for several tracts or block groups together is computed by the query, not by the answer
+  model: their combined total ("tracts 2501 and 2502 combined"), the average or median area ("average
+  population of a census tract"), and how many areas there are or pass a number ("How many census tracts
+  have more than 5,000 residents?"). "Which tracts have more than 5,000 residents?" lists every tract
+  that passes, not the default top 5. A combined share is the combined count over the combined total,
+  not the average of the tracts' percents; the query never adds up medians or percents (those tracts
+  come back one by one); and a total is left blank when one of its areas has no value. What these
+  filters cannot express still goes to the answer model as the tracts' rows: a range ("between 4,000
+  and 6,000 residents"), one variable against another ("more renters than owners"), a difference ("most
+  minus least populous tract"), and any wording the parse step does not read as one of the figures above.
 - A question outside the loaded topic is answered from another topic if that topic has been
   downloaded (for example "unemployment rate" from `economic`); otherwise the bot names the topic and
   prints the download command.

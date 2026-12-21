@@ -92,6 +92,15 @@ def test_one_number_is_not_a_chart():
     assert fig is None and "only one number" in note
 
 
+def test_an_across_areas_chart_says_which_figure_it_draws():
+    r = answer({"variable_codes": [MALE, FEMALE], "geo_level": "tract", "across": "avg"})
+    fig, _ = chart.build(r["data"], r["filters"])  # tracts: 140, 250, 100 men and 160, 250, 100 women
+    assert bars(fig) == [(["Male", "Female"], [163.3, 170])]
+    assert fig.layout.title.text == "Average across 3 census tracts"  # not "3 census tracts", which reads as totals
+    r = answer({"variable_codes": [POP], "geo_level": "tract", "across": "sum"})
+    assert chart.build(r["data"], r["filters"])[0] is None  # one figure is not a chart
+
+
 def test_grouped_bars_one_hue_per_variable_and_a_legend():
     r = answer({"variable_codes": [MALE, FEMALE], "geo_level": "tract"})
     fig, _ = chart.build(r["data"], r["filters"])

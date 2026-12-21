@@ -11,7 +11,7 @@ import textwrap
 import pandas as pd
 import plotly.graph_objects as go
 
-from chatbot.census_chat import LEVEL_SEP, table
+from chatbot.census_chat import ACROSS, LEVEL_SEP, table
 
 # "charter school" and "poverty line" must not match; "graph", "graphic", "plot", "gráfico" must.
 CHART_WORDS = re.compile(r"\b(charts?|graphs?|graphics?|plots?|visuali[sz]e|visuali[sz]ation|visually|diagrams?"
@@ -125,6 +125,8 @@ def build(data: pd.DataFrame | None, filters: dict, dark: bool = False,
         vals = d.set_index("variable_code").loc[codes, col].tolist()
         cats, series = [short[c] for c in codes], [(None, vals)]
         title = _area(d.NAME.iloc[0]).split(",")[0]
+        if filters.get("across"):  # the bars are one figure across those areas, not one area's numbers
+            title = f"{ACROSS[filters['across']]} across {title}"
         if not pct and universes.get(table(codes[0])):
             title += f": {universes[table(codes[0])][0].lower() + universes[table(codes[0])][1:]}"
         if pct and sum(vals) < 99.5:

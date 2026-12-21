@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from chatbot.census_chat import CHART_LINE, MAX_ROWS, ask, describe, load_db, run_query, validate_filters
+from chatbot.census_chat import (ACROSS_LINE, AREA_KEYS, CHART_LINE, JSON_RETRY, MAX_ROWS, ask, describe, load_db,
+                                 run_query, validate_filters)
 
 POP, AGE = "B01001_001E", "B01002_001E"
 
@@ -171,8 +172,8 @@ def test_validation_drops_unknown_codes_and_bad_values():
                           "geo_level": "county", "order": "sideways", "top_n": 10_000,
                           "denominator": AGE}, cb)  # a total from another table is dropped
     assert f == {"variable_codes": [POP], "geo_level": "place", "geoids": [], "order": None,
-                 "top_n": 60, "denominator": None, "aggregate": None, "unanswerable": False,
-                 "combination": False, "dropped": 0}
+                 "top_n": 60, "denominator": None, "aggregate": None, "threshold": None, "across": None,
+                 "unanswerable": False, "combination": False, "dropped": 0}
 
 
 def test_unanswerable_skips_query_and_second_call():
@@ -453,6 +454,180 @@ def scripted(*replies):
     return llm
 
 
+def across_rows(out: Path, **f):
+    """Tract-level filters after validation, and their rows keyed by variable code."""
+    con, cb = load_db("testcity", "demographics", 2022, out)
+    f = validate_filters({"geo_level": "tract", **f}, cb)
+    return f, run_query(con, f).set_index("variable_code")
+
+
+def seven_tracts() -> Path:
+    """Seven tracts of 100 to 700 residents: more than the default top five."""
+    out = make_outputs()
+    pd.DataFrame({"GEOID": [f"25009000{i}00" for i in range(1, 8)], "NAME": [f"Census Tract {i}" for i in range(1, 8)],
+                  POP: [100 * i for i in range(1, 8)], AGE: 30.0}
+                 ).to_csv(out / "testcity" / "demographics" / "2022" / "tract.csv", index=False)
+    return out
+
+
+def test_one_figure_across_areas_is_computed_by_the_query():
+    for how, want in (("sum", 1000), ("avg", 333.3), ("median", 300), ("count", 3)):  # tracts of 300, 500 and 200
+        _, rows = across_rows(make_outputs(), variable_codes=[POP], across=how)
+        assert len(rows) == 1 and rows.value[POP] == want, how  # one row, not the three tracts
+        assert rows.NAME[POP] == "3 census tracts" and rows.GEOID[POP] == ""
+    assert rows.label[POP] == "Number of areas"
+    _, rows = across_rows(make_outputs(), variable_codes=[POP], across="avg")
+    assert rows.label[POP] == "Average across areas of: Total population"
+
+
+def test_a_sum_across_areas_is_missing_when_an_area_is_suppressed():
+    out = age_outputs()  # F65 by tract: 12, suppressed, 40
+    _, rows = across_rows(out, variable_codes=[M65, F65], across="sum")
+    assert rows.value[M65] == 65 and pd.isna(rows.value[F65])  # never 52, an undercount
+    assert rows.NAME[M65] == "3 census tracts" and rows.NAME[F65] == "3 census tracts, 1 with no value"
+    _, rows = across_rows(out, variable_codes=[F65], across="avg")
+    assert rows.value[F65] == 26 and rows.NAME[F65] == "3 census tracts, 1 with no value"  # of the two with a value
+    _, rows = across_rows(out, variable_codes=[F65], across="count")
+    assert rows.value[F65] == 3 and rows.NAME[F65] == "3 census tracts"  # how many areas there are, not values
+
+
+def test_a_share_across_areas_is_pooled_not_the_mean_of_the_area_percents():
+    out = hispanic_outputs()  # 600 of 1,000, 200 of 800 and 180 of 200: 60%, 25% and 90%
+    _, rows = across_rows(out, variable_codes=[HISP], denominator=TOT, across="sum")
+    assert rows.value[HISP] == 980 and rows.pct[HISP] == 49.0  # 980 of 2,000; the mean of the three is 58.3
+    assert rows.value[TOT] == 2000 and pd.isna(rows.pct[TOT])
+    _, rows = across_rows(out, variable_codes=[HISP], denominator=TOT, across="avg")
+    assert rows.value[HISP] == 326.7 and rows.pct[HISP] == 49.0
+    _, rows = across_rows(out, variable_codes=[HISP], denominator=TOT, across="median")
+    assert rows.value[HISP] == 200 and rows.pct[HISP] == 60.0  # the middle tract's share
+
+
+def test_a_threshold_keeps_every_area_past_it_not_only_the_top_five():
+    over = {"op": ">", "value": 100}  # the tract of exactly 100 is not over it
+    f, rows = across_rows(seven_tracts(), variable_codes=[POP], threshold=over, order="desc")
+    assert list(rows.value) == [700, 600, 500, 400, 300, 200] and f["top_n"] == MAX_ROWS
+    f, rows = across_rows(seven_tracts(), variable_codes=[POP], threshold={"op": "<=", "value": "200"})
+    assert sorted(rows.value) == [100, 200]
+    assert "only areas where B01001_001E is at most 200 (2 matched)" in describe(f, rows)
+    _, rows = across_rows(hispanic_outputs(), variable_codes=[HISP], denominator=TOT, threshold={"op": ">", "value": 50})
+    assert set(rows.GEOID) == {"25009000100", "25009000300"}  # 60% and 90%: the share is compared, not the count
+    _, rows = across_rows(seven_tracts(), variable_codes=[POP], threshold=over, across="count")
+    assert rows.value[POP] == 6 and rows.NAME[POP] == "7 census tracts"
+    assert rows.label[POP] == "Number of areas where Total population is above 100"
+    _, rows = across_rows(seven_tracts(), variable_codes=[POP], threshold=over, across="sum")
+    assert rows.value[POP] == 2700 and rows.NAME[POP] == "6 census tracts"  # the six that pass, added up
+    _, rows = across_rows(seven_tracts(), variable_codes=[POP], threshold={"op": ">", "value": 9000}, across="avg")
+    assert rows.empty  # no area passes: no figure, not a zero
+
+
+def test_a_count_says_how_many_areas_have_no_value():
+    _, rows = across_rows(make_outputs(), variable_codes=[AGE], threshold={"op": ">", "value": 30}, across="count")
+    assert rows.value[AGE] == 1 and rows.NAME[AGE] == "3 census tracts, 1 with no value"  # ages: missing, 29, 41
+    f, rows = across_rows(hispanic_outputs(), variable_codes=[HISP], denominator=TOT,
+                          threshold={"op": ">=", "value": "60%"}, across="count")
+    assert rows.value[HISP] == 2 and len(rows) == 1  # 60% and 90%; the total's own row is not counted
+    assert rows.label[HISP] == "Number of areas where the pct of Hispanic or Latino is at least 60"
+    assert "the exact number of these areas where pct of B03001_003E is at least 60" in describe(f, rows)
+    _, rows = across_rows(age_outputs(), variable_codes=[M65, F65], aggregate="sum",
+                          threshold={"op": ">", "value": 20}, across="count")
+    assert rows.value["SUM"] == 2 and rows.NAME["SUM"] == "3 census tracts, 1 with no value"  # sums: 22, missing, 65
+
+
+def test_a_figure_for_the_top_areas_covers_only_those_areas():
+    f, rows = across_rows(seven_tracts(), variable_codes=[POP], order="desc", top_n=3, across="sum")
+    assert rows.value[POP] == 1800 and rows.NAME[POP] == "3 census tracts"  # 700 + 600 + 500
+    scope = describe(f, rows)  # the one row stands for three areas: the scope must not call it "all 1 areas"
+    assert "the 3 areas with the highest B01001_001E out of all areas" in scope and "exact sum" in scope
+    f, rows = across_rows(seven_tracts(), variable_codes=[POP], order="desc", across="sum")
+    assert f["order"] is None and rows.value[POP] == 2800  # no "top N" asked: every tract, not the default five
+    _, rows = across_rows(seven_tracts(), variable_codes=[POP], geoids=["Tract 1", "Tract 2"], across="sum")
+    assert rows.value[POP] == 300 and rows.NAME[POP] == "2 census tracts"
+    _, rows = across_rows(seven_tracts(), variable_codes=[POP], geoids=["Tract 1", "Tract 99"], across="sum")
+    assert rows.NAME[POP] == "1 census tract of the 2 named"  # tract 99 isn't in the data: 100 is not their total
+    _, rows = across_rows(seven_tracts(), variable_codes=[POP], geoids=["Tract 1", "Tract 2"], across="sum",
+                          threshold={"op": ">", "value": 100})
+    assert rows.NAME[POP] == "1 census tract"  # tract 1 is in the data, it just isn't over 100
+
+
+def test_across_and_threshold_are_validated():
+    con, cb = load_db("testcity", "demographics", 2022, make_outputs())
+    v = lambda **f: validate_filters({"variable_codes": [POP], "geo_level": "tract", **f}, cb)
+    assert v(across="product")["across"] is None
+    f = v(geo_level="place", across="sum", threshold={"op": ">", "value": 5})
+    assert f["across"] is None and f["threshold"] is None  # one area: nothing to combine or to filter
+    assert v(threshold={"op": ">=", "value": "5,000"})["threshold"] == {"op": ">=", "value": 5000.0}
+    for bad in ({"op": "= 1 OR 1 = 1 --", "value": 1}, {"op": [">"], "value": 1}, {"op": ">", "value": "many"},
+                {"op": ">", "value": "nan"}, {"op": ">", "value": True}, {"op": ">"}, [">", 5], "> 5", 5):
+        f = v(threshold=bad, across="count")
+        assert f["threshold"] is None and f["across"] is None, bad  # never a count of every area instead
+    over = {"op": ">", "value": 250}
+    assert v(geoids=["Tract 1"], threshold=over)["threshold"] is None  # a named area is never filtered away
+    assert v(geoids=["Tract 1", "Tract 2"], threshold=over, across="count")["threshold"] == over  # but is counted
+    assert v(variable_codes=[AGE], geoids=["Tract 1"], threshold=over, across="sum")["threshold"] is None  # refused sum
+    assert v(variable_codes=[AGE], across="sum")["across"] is None  # medians don't add up across areas
+    assert v(variable_codes=[AGE], across="avg")["across"] == "avg"  # the average tract's median age is a figure
+    try:  # a filter built by hand, past validation: an unknown operator is still never run
+        run_query(con, {**v(), "threshold": {"op": "= 1 OR 1 = 1 --", "value": 1}})
+        raise AssertionError("should have raised")
+    except ValueError as e:
+        assert "operator" in str(e)
+
+
+def test_an_across_areas_answer_gets_the_one_figure_and_is_told_what_it_is():
+    llm = scripted({"variable_codes": [POP], "geo_level": "tract", "across": "avg"}, "ANSWER")
+    r = ask("average tract population?", city="testcity", outputs=make_outputs(), llm=llm)
+    prompt = llm.seen[-1]
+    assert r["rows"] == 1 and "\t333.3\t" in prompt and "3 census tracts" in prompt
+    assert "Average across areas of: Total population" in prompt and ACROSS_LINE.strip() in prompt
+    assert "the exact average of one variable across them all" in prompt
+    assert "Census Tract 1" not in prompt  # the areas are not listed for the model to add up itself
+    llm = scripted({"variable_codes": [POP], "geo_level": "tract"}, "ANSWER")
+    ask("population by tract?", city="testcity", outputs=make_outputs(), llm=llm)
+    assert "several areas together" not in llm.seen[-1]  # every other answer prompt is unchanged
+    llm = scripted({"variable_codes": [POP], "geo_level": "tract", "threshold": {"op": ">", "value": 9000}}, "ANSWER")
+    r = ask("which tracts have over 9,000 residents?", city="testcity", outputs=make_outputs(), llm=llm)
+    assert r["rows"] == 0 and "only areas where B01001_001E is above 9,000 (0 matched)" in llm.seen[-1]
+    llm = scripted({"variable_codes": [POP], "geo_level": "tract", "geoids": ["Census Tract 1"],
+                    "threshold": {"op": ">", "value": 9000}}, "ANSWER")
+    r = ask("does tract 1 have over 9,000 residents?", city="testcity", outputs=make_outputs(), llm=llm)
+    assert r["rows"] == 1 and "\t300\t" in llm.seen[-1] and "only areas" not in llm.seen[-1]  # its number is shown
+
+
+def test_only_questions_about_tracts_or_block_groups_get_the_across_keys():
+    def parse_prompt(question):
+        llm = scripted({"variable_codes": [POP]}, "ANSWER")
+        ask(question, city="testcity", outputs=make_outputs(), llm=llm)
+        return llm.seen[0]
+    for q in ("average population of a census tract?", "how many block groups are there?", "población de cada tracto",
+              "¿Cuántos barrios hay?", "población de los sectores censales", "population of 0002.00 and 0003.00 combined?"):
+        assert '"across"' in parse_prompt(q) and '"threshold"' in parse_prompt(q), q
+    for q in ("What is the average household size in Lawrence?", "How many people are over 65?",
+              "How many people work in the private sector?", "average commute for extractors?"):  # not "tract"
+        assert '"across"' not in parse_prompt(q) and '"threshold"' not in parse_prompt(q), q  # unchanged prompts
+
+
+def test_a_question_the_area_keys_make_the_parse_decline_is_parsed_again_without_them():
+    tracts = {"variable_codes": [POP], "geo_level": "tract"}
+    llm = scripted(MISS, tracts, "ANSWER")  # declined with the two keys in the prompt, answered without them
+    r = ask("how many census tracts have more men than women?", city="testcity", outputs=make_outputs(), llm=llm)
+    assert len(llm.seen) == 3 and r["answer"] == "ANSWER" and r["rows"] == 3
+    assert '"across"' in llm.seen[0] and llm.seen[1] == llm.seen[0].replace(AREA_KEYS, "")  # the prompt as it was
+    llm = scripted(tracts, "ANSWER")  # a parse that answers is not asked again
+    ask("population of each census tract?", city="testcity", outputs=make_outputs(), llm=llm)
+    assert len(llm.seen) == 2
+    llm = scripted(MISS, "none")  # nor is a decline that never had the keys: it goes to the topic router as before
+    r = ask("How many people are over 65?", city="testcity", outputs=make_outputs(), llm=llm)
+    assert len(llm.seen) == 2 and "isn't covered by" in llm.seen[1] and r["rows"] == 0
+
+
+def test_a_sum_never_adds_the_table_total_to_its_rows():
+    con, cb = load_db("testcity", "demographics", 2022, age_outputs())
+    f = validate_filters({"variable_codes": [POP, M65, F65], "aggregate": "sum", "denominator": POP}, cb)
+    assert f["variable_codes"] == [M65, F65] and f["denominator"] == POP
+    rows = run_query(con, f)
+    assert rows.value.iloc[0] == 100 and rows.pct.iloc[0] == 10.0  # 41 + 59 of 1,000; with the total, 1,100
+
+
 def add_topic(out: Path, topic: str) -> None:
     """Copy the fixture's demographics files under another topic name (as if downloaded)."""
     import shutil
@@ -569,11 +744,24 @@ def test_empty_answer_gets_a_message_not_a_blank_line():
 
 def test_unreadable_parse_reply_is_a_clear_error():
     from chatbot.census_chat import GeminiUnavailable
+    llm = scripted("", "")  # unreadable twice: the first try and the one retry
     try:
-        ask("q", city="testcity", outputs=make_outputs(), llm=scripted(""))
+        ask("q", city="testcity", outputs=make_outputs(), llm=llm)
         raise AssertionError("should have raised")
     except GeminiUnavailable as e:
-        assert "unreadable" in str(e)
+        assert "unreadable" in str(e) and len(llm.seen) == 2
+
+
+def test_an_unreadable_parse_reply_is_asked_for_again_in_json_mode():
+    broken = '{"variable_codes": ["' + POP + '"'  # the reply lost its "]}", as it does for some questions every time
+    llm = scripted(broken, {"variable_codes": [POP]}, "ANSWER")
+    r = ask("q", city="testcity", outputs=make_outputs(), llm=llm)
+    assert r["answer"] == "ANSWER" and llm.seen[1] == llm.seen[0] + JSON_RETRY
+    call, models, _ = _fake_gemini([])
+    call("parse prompt" + JSON_RETRY)
+    assert models.config.response_mime_type == "application/json" and models.config.temperature == 0
+    call("parse prompt")
+    assert models.config.response_mime_type is None  # a first try is asked exactly as before
 
 
 def test_combination_not_published_is_declined_with_the_published_ones():
@@ -671,7 +859,7 @@ class _FakeModels:
         self.failures, self.calls = list(failures), 0
     def generate_content(self, **kw):
         self.calls += 1
-        self.model = kw["model"]
+        self.model, self.config = kw["model"], kw.get("config")
         if self.failures:
             raise self.failures.pop(0)
         return type("R", (), {"text": "OK"})()

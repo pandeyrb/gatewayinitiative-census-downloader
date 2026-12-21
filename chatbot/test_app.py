@@ -51,6 +51,16 @@ def test_question_gets_answer_and_shows_the_rows():
     assert not at.get("plotly_chart")  # a chart only when the question asks for one
 
 
+def test_a_figure_across_areas_shows_its_one_row():
+    llm = scripted({"variable_codes": [POP], "geo_level": "tract", "across": "avg"},
+                   "The average tract has 333.3 residents.")
+    at = run_app(make_outputs(), lambda: llm, question="average tract population?")
+    assert not at.exception and "The average tract has 333.3 residents." in markdown(at)
+    row = at.dataframe[0].value.iloc[0]  # one row for the three tracts: Area says how many it covers
+    assert (row["Area"], row["Census variable"], row["Value"]) == (
+        "3 census tracts", "Average across areas of: Total population", 333.3)
+
+
 def test_dollar_amounts_are_not_read_as_math():
     llm = scripted({"variable_codes": [POP]}, "Rent is $1,502 and income is $53,977.")
     at = run_app(make_outputs(), lambda: llm, question="rent and income?")

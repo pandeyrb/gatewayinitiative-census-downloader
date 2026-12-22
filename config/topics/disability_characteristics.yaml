@@ -14,13 +14,13 @@ variable_groups:
       - code: S1810_C03_001E
         label: "Percent with a disability: Total"
       - code: S1810_C01_002E
-        label: "Male: Total population"
+        label: "Male: Total civilian noninstitutionalized population"
       - code: S1810_C02_002E
         label: "Male: With a disability (count)"
       - code: S1810_C03_002E
         label: "Male: Percent with a disability"
       - code: S1810_C01_003E
-        label: "Female: Total population"
+        label: "Female: Total civilian noninstitutionalized population"
       - code: S1810_C02_003E
         label: "Female: With a disability (count)"
       - code: S1810_C03_003E
@@ -30,31 +30,31 @@ variable_groups:
     label: "Disability Prevalence by Race and Hispanic Origin"
     variables:
       - code: S1810_C01_004E
-        label: "White alone: Total population"
+        label: "White alone: Total civilian noninstitutionalized population"
       - code: S1810_C02_004E
         label: "White alone: With a disability (count)"
       - code: S1810_C03_004E
         label: "White alone: Percent with a disability"
       - code: S1810_C01_005E
-        label: "Black or African American alone: Total population"
+        label: "Black or African American alone: Total civilian noninstitutionalized population"
       - code: S1810_C02_005E
         label: "Black or African American alone: With a disability (count)"
       - code: S1810_C03_005E
         label: "Black or African American alone: Percent with a disability"
       - code: S1810_C01_007E
-        label: "Asian alone: Total population"
+        label: "Asian alone: Total civilian noninstitutionalized population"
       - code: S1810_C02_007E
         label: "Asian alone: With a disability (count)"
       - code: S1810_C03_007E
         label: "Asian alone: Percent with a disability"
       - code: S1810_C01_011E
-        label: "White alone, not Hispanic or Latino: Total population"
+        label: "White alone, not Hispanic or Latino: Total civilian noninstitutionalized population"
       - code: S1810_C02_011E
         label: "White alone, not Hispanic or Latino: With a disability (count)"
       - code: S1810_C03_011E
         label: "White alone, not Hispanic or Latino: Percent with a disability"
       - code: S1810_C01_012E
-        label: "Hispanic or Latino: Total population"
+        label: "Hispanic or Latino: Total civilian noninstitutionalized population"
       - code: S1810_C02_012E
         label: "Hispanic or Latino: With a disability (count)"
       - code: S1810_C03_012E
@@ -64,37 +64,37 @@ variable_groups:
     label: "Disability Prevalence by Age Group"
     variables:
       - code: S1810_C01_013E
-        label: "Under 5 years: Total population"
+        label: "Under 5 years: Total civilian noninstitutionalized population"
       - code: S1810_C02_013E
         label: "Under 5 years: With a disability (count)"
       - code: S1810_C03_013E
         label: "Under 5 years: Percent with a disability"
       - code: S1810_C01_014E
-        label: "5 to 17 years: Total population"
+        label: "5 to 17 years: Total civilian noninstitutionalized population"
       - code: S1810_C02_014E
         label: "5 to 17 years: With a disability (count)"
       - code: S1810_C03_014E
         label: "5 to 17 years: Percent with a disability"
       - code: S1810_C01_015E
-        label: "18 to 34 years: Total population"
+        label: "18 to 34 years: Total civilian noninstitutionalized population"
       - code: S1810_C02_015E
         label: "18 to 34 years: With a disability (count)"
       - code: S1810_C03_015E
         label: "18 to 34 years: Percent with a disability"
       - code: S1810_C01_016E
-        label: "35 to 64 years: Total population"
+        label: "35 to 64 years: Total civilian noninstitutionalized population"
       - code: S1810_C02_016E
         label: "35 to 64 years: With a disability (count)"
       - code: S1810_C03_016E
         label: "35 to 64 years: Percent with a disability"
       - code: S1810_C01_017E
-        label: "65 to 74 years: Total population"
+        label: "65 to 74 years: Total civilian noninstitutionalized population"
       - code: S1810_C02_017E
         label: "65 to 74 years: With a disability (count)"
       - code: S1810_C03_017E
         label: "65 to 74 years: Percent with a disability"
       - code: S1810_C01_018E
-        label: "75 years and over: Total population"
+        label: "75 years and over: Total civilian noninstitutionalized population"
       - code: S1810_C02_018E
         label: "75 years and over: With a disability (count)"
       - code: S1810_C03_018E
@@ -104,7 +104,7 @@ variable_groups:
     label: "Hearing Difficulty by Age Group"
     variables:
       - code: S1810_C01_019E
-        label: "Hearing difficulty: Total population"
+        label: "Hearing difficulty: Total civilian noninstitutionalized population"
       - code: S1810_C02_019E
         label: "Hearing difficulty: With hearing difficulty (count)"
       - code: S1810_C03_019E
@@ -124,7 +124,7 @@ variable_groups:
     label: "Vision Difficulty by Age Group"
     variables:
       - code: S1810_C01_029E
-        label: "Vision difficulty: Total population"
+        label: "Vision difficulty: Total civilian noninstitutionalized population"
       - code: S1810_C02_029E
         label: "Vision difficulty: With vision difficulty (count)"
       - code: S1810_C03_029E
@@ -144,7 +144,7 @@ variable_groups:
     label: "Cognitive Difficulty by Age Group"
     variables:
       - code: S1810_C01_039E
-        label: "Cognitive difficulty: Total population"
+        label: "Cognitive difficulty: Total civilian noninstitutionalized population"
       - code: S1810_C02_039E
         label: "Cognitive difficulty: With cognitive difficulty (count)"
       - code: S1810_C03_039E
@@ -164,7 +164,7 @@ variable_groups:
     label: "Ambulatory Difficulty by Age Group"
     variables:
       - code: S1810_C01_047E
-        label: "Ambulatory difficulty: Total population"
+        label: "Ambulatory difficulty: Total civilian noninstitutionalized population"
       - code: S1810_C02_047E
         label: "Ambulatory difficulty: With ambulatory difficulty (count)"
       - code: S1810_C03_047E
@@ -184,7 +184,7 @@ variable_groups:
     label: "Self-Care Difficulty by Age Group"
     variables:
       - code: S1810_C01_055E
-        label: "Self-care difficulty: Total population"
+        label: "Self-care difficulty: Total civilian noninstitutionalized population"
       - code: S1810_C02_055E
         label: "Self-care difficulty: With self-care difficulty (count)"
       - code: S1810_C03_055E
@@ -204,7 +204,7 @@ variable_groups:
     label: "Independent Living Difficulty by Age Group"
     variables:
       - code: S1810_C01_063E
-        label: "Independent living difficulty: Total population (18+)"
+        label: "Independent living difficulty: Total civilian noninstitutionalized population (18+)"
       - code: S1810_C02_063E
         label: "Independent living difficulty: With difficulty (count)"
       - code: S1810_C03_063E

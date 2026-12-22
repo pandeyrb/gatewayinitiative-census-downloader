@@ -184,7 +184,7 @@ variable_groups:
       - code: B25047_003E
         label: "Lacking complete plumbing facilities"
       - code: B25052_001E
-        label: "Total housing units (kitchen)"
+        label: "Total occupied housing units (kitchen)"
       - code: B25052_002E
         label: "Complete kitchen facilities"
       - code: B25052_003E

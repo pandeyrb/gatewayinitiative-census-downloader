@@ -266,14 +266,14 @@ variable_groups:
     label: "Median Earnings by Educational Attainment"
     variables:
       - code: B20004_001E
-        label: "Total population 25 years and over with earnings"
+        label: "Median earnings (dollars): all workers 25+ with earnings"
       - code: B20004_002E
-        label: "Less than high school graduate"
+        label: "Median earnings (dollars): less than high school graduate"
       - code: B20004_003E
-        label: "High school graduate (includes equivalency)"
+        label: "Median earnings (dollars): high school graduate (includes equivalency)"
       - code: B20004_004E
-        label: "Some college or associate's degree"
+        label: "Median earnings (dollars): some college or associate's degree"
       - code: B20004_005E
-        label: "Bachelor's degree"
+        label: "Median earnings (dollars): bachelor's degree"
       - code: B20004_006E
-        label: "Graduate or professional degree"
+        label: "Median earnings (dollars): graduate or professional degree"

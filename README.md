@@ -291,7 +291,8 @@ python -m chatbot.census_chat --show-filters "How many households speak only Eng
 - The titles in that list work as questions. Paste one ("Poverty Status in the Past 12 Months by Age by
   Language Spoken at Home for the Population 5 Years and Over") or several at once, and each table comes
   back as an indented list for the whole city. A count shows its share of the group it sits in; medians
-  and percents show none, nor does a count whose own group has no row in the download. Code writes this
+  and percents show none, nor does a count whose own group has no row in the download, nor one in a
+  subject table such as the disability topic's S1810, which has percents of its own. Code writes this
   reply from the rows, without Gemini. A title with more than 40 rows is cut to its broadest groups, which
   can leave out a split the title names; the chat page keeps every downloaded row under **How this was
   answered**. This works for titles on their own: with anything else in the message ("Chart …",

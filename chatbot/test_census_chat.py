@@ -1028,7 +1028,7 @@ def test_only_counts_get_a_share_of_their_group():
         "Median Rent by Rooms": {"Median gross rent --!!Total:": 1502, "Median gross rent --!!Total:!!1 bedroom": 991},
         # B20004: only the title says "median", and its total must not read as a number of people
         "Median Earnings by Schooling": {"Total:": 37112, "Total:!!Bachelor's degree": 43595},
-        # S1810: counts and Census percents; no row is a bare "Total"
+        # Labels like S1810's, under a detailed table's code: counts and Census percents; no row is a bare "Total"
         "Disability by Sex": {"Total!!All people": 5000, "Total!!All people!!SEX!!Male": 2000,
                               "Total!!All people!!SEX!!Male!!Under 5 years": 100,
                               "Percent with a disability!!All people": 12.5,
@@ -1042,6 +1042,23 @@ def test_only_counts_get_a_share_of_their_group():
     assert listed(disability) == [
         "- Total: All people: 5,000", "  - SEX: Male: 2,000", "    - Under 5 years: 100 (5%)",  # no row for "SEX"
         "- Percent with a disability: All people: 12.5%", "  - SEX: Male: 10%", "    - Under 5 years: 2%"]
+
+
+def test_a_subject_table_shows_its_own_percents_and_no_shares():
+    # Beside S1810's rates a share reads as one: in Lawrence, the 4,047 people 18 to 64 with a cognitive difficulty
+    # are 60% of the 6,744 who have one, while the Census rate for ages 18 to 64 is 7.3%.
+    title = "Cognitive Difficulty by Age Group"
+    out = titled_outputs({title: {"With a disability!!With a cognitive difficulty": 6744,
+                                  "With a disability!!With a cognitive difficulty!!18 to 64 years": 4047,
+                                  "Percent with a disability!!With a cognitive difficulty": 8.4,
+                                  "Percent with a disability!!With a cognitive difficulty!!18 to 64 years": 7.3}}, first=2)
+    for f in [*out.rglob("*.csv"), *out.rglob("B90001.json")]:  # the same rows under a subject table's code
+        f.write_text(f.read_text().replace("B90001", "S1810"))
+    r = ask(title, city="testcity", outputs=out, llm=scripted())
+    assert listed(r["answer"]) == [
+        "- With a disability: With a cognitive difficulty: 6,744", "  - 18 to 64 years: 4,047",
+        "- Percent with a disability: With a cognitive difficulty: 8.4%", "  - 18 to 64 years: 7.3%"]
+    assert "A percent in parentheses" not in r["answer"] and r["data"].pct.isna().all()  # nor in the page's table
 
 
 def test_small_missing_and_absent_rows_of_a_title_are_not_misread():

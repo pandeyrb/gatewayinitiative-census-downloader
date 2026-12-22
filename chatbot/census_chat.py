@@ -662,7 +662,7 @@ def broadest(path: dict) -> list:
 
 
 def list_table(title: str, rows: pd.DataFrame, labels: dict) -> tuple[str, bool]:
-    """(one title's rows as a nested list, whether it was cut); sets their pct, each count's share of its own group."""
+    """(one title's rows as a nested list, whether it was cut); sets their pct, a count's share of its own group."""
     value, name = (dict(zip(rows["variable_code"], rows[k])) for k in ("value", "label"))
     codes = sorted(value, key=lambda c: (table(c), c))  # Census order: a group comes before the rows inside it
     path = {c: (table(c), *re.split(f"{LEVEL_SEP}| — ", labels[c])) for c in codes}  # " — ": a topic file's own label
@@ -674,8 +674,10 @@ def list_table(title: str, rows: pd.DataFrame, labels: dict) -> tuple[str, bool]
         groups = [g for g in codes if path[g] != path[c] and path[g] == path[c][:len(path[g])]]  # broadest first
         kind = NOT_ADDITIVE.search(f"{title} {labels[c]}")  # "Median", "Percent": not a count, so it has no share
         # Nor has a count whose own group has no row: insured boys under 6 are 8.7% of all males, which would read as
-        # the share of those boys (98.8%).
-        if groups and not kind and path[groups[-1]] == path[c][:-1] and value[groups[-1]] > 0:
+        # the share of those boys (98.8%). Nor has a count of a subject table (an S code, as in S1810), which has
+        # percents of its own: "Population 18 to 64 years: 4,047 (60%)", 60% of those with a cognitive difficulty,
+        # would read as their rate (7.3%).
+        if groups and not kind and not c.startswith("S") and path[groups[-1]] == path[c][:-1] and value[groups[-1]] > 0:
             pct[c] = round(100 * value[c] / value[groups[-1]], 1)
         if c not in listed:
             continue

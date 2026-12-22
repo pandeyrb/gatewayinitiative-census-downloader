@@ -1,13 +1,14 @@
 """Offline tests: synthetic CSVs (made-up numbers) and a scripted fake LLM."""
 
 import json
+import shutil
 import tempfile
 from pathlib import Path
 
 import pandas as pd
 
-from chatbot.census_chat import (ACROSS_LINE, AREA_KEYS, CHART_LINE, JSON_RETRY, MAX_ROWS, ask, describe, load_db,
-                                 run_query, validate_filters)
+from chatbot.census_chat import (ACROSS_LINE, AREA_KEYS, CHART_LINE, JSON_RETRY, MAX_ROWS, ROOT, ask, cross_tables,
+                                 describe, list_table, load_db, run_query, validate_filters)
 
 POP, AGE = "B01001_001E", "B01002_001E"
 
@@ -630,7 +631,6 @@ def test_a_sum_never_adds_the_table_total_to_its_rows():
 
 def add_topic(out: Path, topic: str) -> None:
     """Copy the fixture's demographics files under another topic name (as if downloaded)."""
-    import shutil
     shutil.copy(out / "codebooks" / "demographics_codebook.csv", out / "codebooks" / f"{topic}_codebook.csv")
     shutil.copytree(out / "testcity" / "demographics", out / "testcity" / topic)
 
@@ -833,6 +833,277 @@ def test_combination_without_crosstables_still_declines():
 def test_combination_flag_must_be_true_not_truthy():
     _, cb = load_db("testcity", "demographics", 2022, make_outputs())
     assert validate_filters({"variable_codes": [POP], "combination": "yes"}, cb)["combination"] is False
+
+
+def titled_outputs(tables: dict, first: int = 1) -> Path:
+    """make_outputs() plus a `language` topic of published combinations: {title: {Census label: value}}.
+
+    A table's rows are numbered from `first`; row 1 of a Census table is its total.
+    """
+    out = make_outputs()
+    shells = out / "cache" / "shells" / "2022" / "acs_acs5"
+    shells.mkdir(parents=True)
+    rows, values, groups = [], {}, out / "cache" / "groups_2022_acs_acs5.json"
+    for i, (title, table) in enumerate(tables.items(), 1):
+        codes = [f"B9000{i}_{n:03d}E" for n in range(first, first + len(table))]
+        (shells / f"B9000{i}.json").write_text(json.dumps({c: f"Estimate!!{label}" for c, label in zip(codes, table)}))
+        groups.write_text(json.dumps([*json.loads(groups.read_text()),
+                                      {"name": f"B9000{i}", "universe ": "Population 5 years and over"}]))
+        rows += [{"dataset": "acs/acs5", "sub_theme": title, "variable_code": c, "label": "not used"} for c in codes]
+        values.update(zip(codes, table.values()))
+    pd.DataFrame(rows).to_csv(out / "codebooks" / "language_codebook.csv", index=False)
+    d = out / "testcity" / "language" / "2022"
+    d.mkdir(parents=True)
+    pd.DataFrame([{"GEOID": "2500001", "NAME": "Test city", **values}]).to_csv(d / "place.csv", index=False)
+    return out
+
+
+def ask_titles(message: str, tables: dict, first: int = 1) -> dict:
+    out = titled_outputs(tables, first)
+    return ask(message, city="testcity", outputs=out, llm=scripted())  # no replies: a call to the model fails
+
+
+def listed(answer: str) -> list:
+    return [line for line in answer.splitlines() if line.lstrip().startswith("- ")]
+
+
+AGE_LANGUAGE = {
+    "Total:": 1000,
+    "Total:!!5 to 17 years:": 250, "Total:!!5 to 17 years:!!Speak only English": 50, "Total:!!5 to 17 years:!!Speak Spanish:": 200,
+    "Total:!!18 years and over:": 750, "Total:!!18 years and over:!!Speak only English": 600,
+    "Total:!!18 years and over:!!Speak Spanish:": 150}
+
+
+def test_a_combination_asked_by_its_title_is_listed_without_the_model():
+    r = ask_titles("Age by Language", {"Age by Language": AGE_LANGUAGE})
+    assert r["answer"] == """\
+ACS 2022 5-year estimates for Test city. A percent in parentheses is the line's share of the group it is listed under.
+
+**Age by Language**
+
+- Population 5 years and over (not the total population): 1,000
+  - 5 to 17 years: 250 (25%)
+    - Speak only English: 50 (20%)
+    - Speak Spanish: 200 (80%)
+  - 18 years and over: 750 (75%)
+    - Speak only English: 600 (80%)
+    - Speak Spanish: 150 (20%)"""
+    assert r["topic"] == "language" and r["rows"] == 7  # found from the demographics topic
+    assert r["data"].pct.fillna(-1).tolist() == [-1, 25, 20, 80, 75, 80, 20]  # the page's table shows the same shares
+
+
+def test_pasted_titles_are_answered_in_order_however_they_are_listed():
+    a, b = "Age by Language", "Age by Language by Ability \u2014 5 Years and Over"  # one title begins with the other
+    for message in (f"{b}\n{a}", f"- {b}\n- {a}\n", f"  9. {b}\n10) {a}", f"(1) {b}\n- 2. {a}", f'"{b}", "{a}"?',
+                    f"{b.upper()} {a.lower()}",
+                    f"{b}\n\n{a}\n{b}", f"Combinations published in the language data:\n\n{b}\n{a}"):
+        r = ask_titles(message, {a: AGE_LANGUAGE, b: AGE_LANGUAGE})
+        assert 0 < r["answer"].index(f"**{b}**") < r["answer"].index(f"**{a}**"), message
+        assert [p["variable_codes"][0] for p in r["filters"]["parts"]] == ["B90002_001E", "B90001_001E"], message
+        assert r["rows"] == len(r["data"]) == 14 and "questions" not in r["answer"], message
+
+
+def test_titles_run_together_are_not_read_as_a_third_one():
+    a, b, c = "Sex by Age", "Hispanic Origin by Race", "Sex by Age (Hispanic)"  # a and b together begin like c
+    for order in ((a, b), (b, a), (a, b, c), (c, a, b)):
+        r = ask_titles("\n".join(order), dict.fromkeys((a, b, c), AGE_LANGUAGE))
+        assert [text.split("**")[0] for text in r["answer"].split("\n\n**")[1:]] == list(order)
+
+
+def test_a_damaged_codebook_stops_only_the_questions_about_its_topic():
+    out = titled_outputs({"Age by Language": AGE_LANGUAGE})
+    book = out / "codebooks" / "language_codebook.csv"
+    def answer():
+        llm = scripted({"variable_codes": [POP]}, "ANSWER")
+        return ask("How many people?", city="testcity", outputs=out, llm=llm)["answer"]
+    for damaged in ("", "variable_code,label\nB90001_001E,Total\n"):  # an empty file, a missing column
+        book.write_text(damaged)
+        assert answer() == "ANSWER"
+    book.unlink()
+    book.mkdir()  # a file that can't be opened
+    assert answer() == "ANSWER"
+
+
+def test_a_title_in_two_topics_is_answered_from_the_chosen_one():
+    out = titled_outputs({"Age by Language": AGE_LANGUAGE})
+    for topic in ("aaa", "zzz"):  # before and after `language` in the alphabet
+        shutil.copy(out / "codebooks" / "language_codebook.csv", out / "codebooks" / f"{topic}_codebook.csv")
+        shutil.copytree(out / "testcity" / "language", out / "testcity" / topic)
+    for topic in ("aaa", "language", "zzz"):
+        assert ask("Age by Language", city="testcity", topic=topic, outputs=out, llm=scripted())["topic"] == topic
+    for f in (out / "codebooks" / "zzz_codebook.csv", out / "testcity" / "zzz" / "2022" / "place.csv"):
+        f.write_text(f.read_text().replace("Age by", "Income by").replace("B90001", "B90002"))
+    r = ask("Income by Language\nAge by Language", city="testcity", outputs=out, llm=scripted())  # one title of each topic
+    assert r["rows"] == 14 and "Not in" not in r["answer"]
+    (out / "codebooks" / "aaa_codebook.csv").write_text("")  # a damaged codebook hides only its own topic's titles
+    assert ask("Age by Language", city="testcity", outputs=out, llm=scripted())["topic"] == "language"
+
+
+def test_a_title_missing_from_the_download_is_said():
+    a, b = "Age by Language", "Income by Language"
+    out = titled_outputs({a: AGE_LANGUAGE, b: AGE_LANGUAGE})
+    place = out / "testcity" / "language" / "2022" / "place.csv"  # downloaded before the second table was added
+    pd.read_csv(place).filter(regex="GEOID|NAME|B90001").to_csv(place, index=False)
+    r = ask(f"{b}\n{a}", city="testcity", outputs=out, llm=scripted())
+    assert f"**{b}**\n\nNot in the downloaded data.\n\n**{a}**\n\n- Pop" in r["answer"] and r["rows"] == 7
+    other = ask(f"{a}\n{b}", city="testcity", outputs=out, llm=scripted())
+    assert all("A percent in parentheses" in x["answer"] for x in (r, other))  # one table with shares is enough
+    assert "**\n\nNot in" in ask(b, city="testcity", outputs=out, llm=scripted())["answer"]
+    pd.read_csv(place).filter(regex="GEOID|NAME").to_csv(place, index=False)  # and now neither has a row
+    nothing = ask(f"{b}\n{a}", city="testcity", outputs=out, llm=scripted())["answer"]
+    assert nothing.count("Not in the downloaded data.") == 2
+
+
+def test_a_title_with_anything_else_in_the_message_is_an_ordinary_question():
+    out = titled_outputs({"Age by Language": AGE_LANGUAGE})
+    for q in ("Chart Age by Language", "Age by Language in tract 1", "Age by Language\nand the median age?",
+              "Age by Language, 2019", "2502 Age by Language", "2502. Age by Language",  # another year, a tract
+              "by Language", "", "Population & Age"):  # the last one is a topic's group too, but no combination
+        llm = scripted({"variable_codes": [POP]}, "ANSWER")
+        assert ask(q, city="testcity", outputs=out, llm=llm)["answer"] == "ANSWER" and len(llm.seen) == 2, q
+
+
+def ability_table() -> dict:
+    """B16004's shape: 3 ages, 5 languages in each, 4 levels of English in all but one. 67 rows that add up."""
+    t = {"Total:": 510}
+    for age in ("5 to 17 years", "18 to 64 years", "65 years and over"):
+        t.update({f"Total:!!{age}:": 170, f"Total:!!{age}:!!Speak only English": 10})
+        for language in ("Spanish", "French", "Chinese", "Arabic"):
+            t[f"Total:!!{age}:!!Speak {language}:"] = 40
+            t.update({f'Total:!!{age}:!!Speak {language}:!!Speak English "{level}"': 10
+                      for level in ("very well", "well", "not well", "not at all")})
+    return t
+
+
+def test_a_title_with_more_than_40_rows_is_cut_to_its_broadest_groups():
+    title = "Age by Language by Ability"
+    r = ask_titles(title, {title: ability_table()})
+    lines, answer = listed(r["answer"]), r["answer"]
+    assert len(lines) == 19 and not any("Speak English" in line for line in lines)
+    assert "  - 5 to 17 years: 170 (33.3%)" in lines and "    - Speak Spanish: 40 (23.5%)" in lines
+    note = ("The download has 67 rows of this table, so only the 19 broadest are listed. Each is the total of its group; "
+            'the others split these groups further, for example 5 to 17 years: Speak Spanish: Speak English "very well".')
+    assert answer.index(note) < answer.index(lines[0])  # before the numbers it explains
+    assert answer.endswith("which has every downloaded row.") and "not downloaded" not in answer
+    assert r["rows"] == len(r["data"]) == 67 and r["data"].pct.notna().sum() == 66  # the page's table has them all
+    def ages(n):  # a total, 3 ages and n rows inside them
+        t = {"Total:": n}
+        for a in range(3):
+            t[f"Total:!!Age {a}:"] = len(range(a, n, 3))
+            t.update({f"Total:!!Age {a}:!!Row {i}": 1 for i in range(a, n, 3)})
+        return t
+    whole, cut = (ask_titles(title, {title: ages(n)})["answer"] for n in (36, 37))
+    assert len(listed(whole)) == 40 and "broadest" not in whole and "every downloaded row" not in whole
+    assert len(listed(cut)) == 4 and "has 41 rows of this table, so only the 4 broadest" in cut
+
+
+def test_a_cut_never_drops_a_group_that_has_no_row_of_its_own():
+    def insurance(ages: int) -> dict:  # like the download of B27001: an age's insured and uninsured, no row for the age;
+        t = {"Total:": 40 * ages}      # one age has its row, so a cut at the ages would list that one alone
+        for sex in ("Male", "Female"):
+            t[f"Total:!!{sex}:"] = 20 * ages
+            for age in range(ages):
+                if (sex, age) == ("Male", 0):
+                    t["Total:!!Male:!!Age 0:"] = 20
+                t.update({f"Total:!!{sex}:!!Age {age}:!!{who} health insurance coverage": 10 for who in ("With", "No")})
+        return t
+    title = "Insurance by Sex and Age"
+    r = ask_titles(title, {title: insurance(10)})  # 44 rows; below, 40
+    cut, whole = r["answer"], ask_titles(title, {title: insurance(9)})["answer"]
+    assert listed(cut)[1:] == ["  - Male: 200 (50%)", "  - Female: 200 (50%)"] and "for example Male: Age 0." in cut
+    # The page's table: a share is of the row's own group (an age), so there is none where that group has no row.
+    # Otherwise B23001 would show employed boys at 77.4% (of the labor force) beside girls at 50.6% (of all girls).
+    assert r["data"].pct.dropna().tolist() == [50, 10, 50, 50, 50]
+    assert len(listed(whole)) == 40 and listed(whole)[2:6] == [
+        "    - Age 0: 20 (11.1%)", "      - With health insurance coverage: 10 (50%)",
+        "      - No health insurance coverage: 10 (50%)", "    - Age 1: With health insurance coverage: 10"]
+    ages = ask_titles(title, {title: {f"Total:!!Age {a}:!!Insured": 1 for a in range(41)}}, first=2)["answer"]
+    assert len(listed(ages)) == 41 and "listed." not in ages  # neither a total nor groups to cut it to: the whole table
+    ages = ask_titles(title, {title: {"Total:": 41, **{f"Total:!!Age {a}": 1 for a in range(41)}}})["answer"]
+    assert len(listed(ages)) == 42 and "listed." not in ages  # nor is it cut to the total alone
+
+
+def test_only_counts_get_a_share_of_their_group():
+    tables = {
+        "Median Rent by Rooms": {"Median gross rent --!!Total:": 1502, "Median gross rent --!!Total:!!1 bedroom": 991},
+        # B20004: only the title says "median", and its total must not read as a number of people
+        "Median Earnings by Schooling": {"Total:": 37112, "Total:!!Bachelor's degree": 43595},
+        # S1810: counts and Census percents; no row is a bare "Total"
+        "Disability by Sex": {"Total!!All people": 5000, "Total!!All people!!SEX!!Male": 2000,
+                              "Total!!All people!!SEX!!Male!!Under 5 years": 100,
+                              "Percent with a disability!!All people": 12.5,
+                              "Percent with a disability!!All people!!SEX!!Male": 10,
+                              "Percent with a disability!!All people!!SEX!!Male!!Under 5 years": 2}}
+    rent, pay, disability = (ask_titles(title, tables)["answer"] for title in tables)
+    assert listed(rent) == ["- Median gross rent: 1,502", "  - 1 bedroom: 991"]
+    assert listed(pay) == ["- Median, Population 5 years and over (not the total population): 37,112",
+                           "  - Bachelor's degree: 43,595"]
+    assert "percent" not in rent + pay and "not downloaded" not in rent + pay
+    assert listed(disability) == [
+        "- Total: All people: 5,000", "  - SEX: Male: 2,000", "    - Under 5 years: 100 (5%)",  # no row for "SEX"
+        "- Percent with a disability: All people: 12.5%", "  - SEX: Male: 10%", "    - Under 5 years: 2%"]
+
+
+def test_small_missing_and_absent_rows_of_a_title_are_not_misread():
+    title, note = "Language by Home", "Some of this table's rows are not downloaded"
+    def lines(**rows):
+        answer = ask_titles(title, {title: {"Total:": 30000, **{f"Total:!!{k}": v for k, v in rows.items()}}})["answer"]
+        return listed(answer)[1:], note in answer
+    assert lines(Spanish=29000, Polish=991, German=9, Welsh=0) == (
+        ["  - Spanish: 29,000 (96.7%)", "  - Polish: 991 (3.3%)", "  - German: 9 (less than 0.1%)", "  - Welsh: 0 (0%)"], False)
+    assert lines(Spanish=None, Polish=991) == (["  - Spanish: not available", "  - Polish: 991 (3.3%)"], False)
+    assert lines(Spanish=29000, Polish=991) == (["  - Spanish: 29,000 (96.7%)", "  - Polish: 991 (3.3%)"], True)  # 9 left out
+    assert lines(**{"Men:": 30000, "Men:!!Spanish": 991}) == (
+        ["  - Men: 30,000 (100%)", "    - Spanish: 991 (3.3%)"], True)  # a gap inside a group is said too
+    nobody = ask_titles(title, {title: {"Total:": 0, "Total:!!Spanish": 0}})["answer"]
+    assert listed(nobody)[1:] == ["  - Spanish: 0"]  # no share of nobody
+
+
+def test_a_title_with_a_table_per_race_keeps_the_tables_apart():
+    label = {"B17020_001E": "Total", "B17020_002E": "Poor", "B17020A_001E": "Total", "B17020A_002E": "Poor"}
+    rows = pd.DataFrame({"variable_code": list(label), "value": [100, 20, 50, 30], "label": list(label.values())})
+    text, _ = list_table("Poverty by Race", rows, label)
+    assert listed(text) == ["- Total: 100", "  - Poor: 20 (20%)", "- Total: 50", "  - Poor: 30 (60%)"]
+
+
+def test_a_table_without_its_census_label_file_is_listed_by_the_same_rules():
+    # The download goes on when a table's label file can't be fetched. The labels are then the topic file's own.
+    label = {"B18101_001E": "Total civilian noninstitutionalized population", "B18101_002E": "Male",
+             "B18101_019E": "Male: 75 years and over — with a disability"}
+    rows = pd.DataFrame({"variable_code": list(label), "value": [100, 50, 5], "label": list(label.values())})
+    text, _ = list_table("Disability by Sex and Age", rows, label)
+    assert listed(text) == ["- Total civilian noninstitutionalized population: 100", "  - Male: 50 (50%)",
+                            "    - 75 years and over: with a disability: 5"]  # not "(10%)", which is of all males
+    text, _ = list_table("Median Earnings by Sex", rows, label)
+    assert listed(text)[0] == "- Median, Total civilian noninstitutionalized population: 100"
+
+
+def test_every_combination_the_bot_lists_can_be_asked_by_its_title():
+    import yaml
+    from downloader.pipeline import _write_codebook
+    out, count = make_outputs(), 0
+    (out / "cache" / "groups_2022_acs_acs5_subject.json").write_text("[]")
+    for path in sorted((ROOT / "config" / "topics").glob("*.yaml")):  # the real topics, with made-up numbers
+        topic, d = path.stem, out / "testcity" / path.stem / "2022"
+        d.mkdir(parents=True, exist_ok=True)
+        codes = pd.read_csv(_write_codebook(topic, ROOT / "config", out))["variable_code"]
+        value = {c: n for n, c in enumerate(codes, 1)}  # a number of its own for every row
+        pd.DataFrame([{"GEOID": "2500001", "NAME": "Test city", **value}]).to_csv(d / "place.csv", index=False)
+        groups = {g["label"]: {v["code"] for v in g["variables"]}
+                  for g in yaml.safe_load(path.read_text(encoding="utf-8"))["variable_groups"].values()}
+        titles = cross_tables(topic)  # what the decline message prints
+        if titles:
+            said = ask("x", city="testcity", topic=topic, outputs=out, llm=scripted(COMBO, "none"))["answer"]
+            r = ask(said[said.index("Combinations"):], city="testcity", topic=topic, outputs=out, llm=scripted())
+            parts, texts = r["filters"].get("parts", [r["filters"]]), r["answer"].split("\n\n**")[1:]
+            assert r["topic"] == topic and [set(p["variable_codes"]) for p in parts] == [groups[t] for t in titles], topic
+            assert [t.split("**")[0] for t in texts] == titles and "answers up to" not in r["answer"], topic
+            for title, text in zip(titles, texts):  # Census order, with the plain table before its race tables
+                rows = [value[c] for c in sorted(groups[title], key=lambda c: (c.split("_")[0], c))]
+                shown = [int(line.rsplit(": ", 1)[1].split(" ")[0].strip("%").replace(",", "")) for line in listed(text)]
+                assert shown == [v for v in rows if v in shown] and (shown == rows or "broadest are listed" in text), title
+        count += len(titles)
+    assert count
 
 
 def test_topic_mid_download_is_not_used():

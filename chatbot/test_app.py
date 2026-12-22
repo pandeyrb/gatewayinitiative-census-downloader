@@ -10,7 +10,7 @@ from pathlib import Path
 from streamlit.testing.v1 import AppTest
 
 from chatbot import census_chat as cc
-from chatbot.test_census_chat import AGE, MISS, POP, make_outputs, scripted
+from chatbot.test_census_chat import AGE, MISS, POP, ability_table, make_outputs, scripted, titled_outputs
 
 APP = str(Path(__file__).with_name("app.py"))
 
@@ -103,6 +103,17 @@ def test_chart_question_that_is_declined_shows_no_chart_note():
                  question="Graph the weather")
     assert not at.exception and not at.get("plotly_chart")
     assert not any("nothing to chart" in c.value for c in at.caption)
+
+
+def test_pasted_titles_are_listed_on_the_page_with_every_row_under_them():
+    long, short = "Age by Language by Ability", "Income by Language"
+    out = titled_outputs({long: ability_table(), short: {"Total:": 100, "Total:!!Less than $10,000": 100}})
+    at = run_app(out, lambda: scripted(), question=f"{long}\n{short}")  # the page starts on demographics
+    shown = " ".join(markdown(at))
+    assert not at.exception and "    - Speak Spanish: 40 (23.5%)" in shown
+    assert r"  - Less than \$10,000: 100 (100%)" in shown and "which has every downloaded row." in shown
+    table = at.dataframe[0].value  # under "How this was answered"
+    assert len(table) == 69 and 'Speak Spanish: Speak English "well"' in " ".join(table["Census variable"])
 
 
 def test_markdown_images_and_links_in_text_are_not_rendered():

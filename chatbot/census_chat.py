@@ -8,6 +8,7 @@ tables). Flow:
   2. The filters are validated against the codebook (the model never writes SQL).
   3. A fixed, parameterized DuckDB query runs over the downloader's CSVs.
   4. Gemini writes a text answer grounded only in the returned rows.
+A message that is only titles of published combinations (see cross_tables) skips Gemini: code lists the tables.
 
 Setup: run the downloader first, e.g.
     python main.py --city lawrence --topic demographics --year 2022 --geo all
@@ -56,6 +57,7 @@ LEVEL_SEP = ": "
 LIMITED_ENGLISH = """Limited English: the Census counts everyone who speaks English "well", "not well" or "not at all"
 as speaking English "less than very well"."""
 MAX_ROWS = 60
+MAX_LINES = 40  # rows that code lists for one title; a longer table is cut to its broadest groups
 # One exact figure for several areas together. The query computes it, because the answer step gets it wrong:
 # asked for the average tract population it added and divided 18 rows itself and said 5,448 (it is 4,892.6).
 ACROSS = {"sum": "Sum", "avg": "Average", "median": "Median", "count": "Number of areas"}
@@ -353,7 +355,8 @@ def cross_tables(topic: str, config_dir: Path = ROOT / "config" / "topics") -> l
     """Group labels of the topic's cross-tabulations ("Age by Language ..."), for the decline message."""
     import yaml
     path = config_dir / f"{topic}.yaml"
-    groups = (yaml.safe_load(path.read_text()) or {}).get("variable_groups") or {} if path.exists() else {}
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    groups = (yaml.safe_load(text) or {}).get("variable_groups") or {}
     return [str(g.get("label", k)) for k, g in groups.items() if " by " in str(g.get("label", ""))]
 
 
@@ -614,10 +617,119 @@ def for_prompt(rows: pd.DataFrame) -> str:
     return out.to_csv(index=False, sep="\t")  # tabs: no quotes around "88,067"
 
 
+# ---------------------------------------------------------------------------
+# Titles: a published combination asked for by name is listed by code, without the model
+# ---------------------------------------------------------------------------
+
+def titled_tables(question: str, city: str, topic: str, year: int, outputs: Path) -> list:
+    """(topic, title, codes) of each combination a message names; [] unless it is nothing but their titles.
+
+    The decline message lists these titles (cross_tables), so people paste them back, often several at once. Their
+    tables have up to 78 rows, more than one question may use (MAX_VARS), so the model's filters can't answer them.
+    """
+    def words(s: str) -> str:  # line breaks, bullets, quotes and capitals don't matter
+        return " ".join(re.findall(r"\w+", s.lower())) + " "
+    titles = {}
+    for t in sorted(downloaded_topics(city, year, outputs), key=lambda t: (t != topic, t)):  # the chosen topic first
+        try:
+            codebook = pd.read_csv(outputs / "codebooks" / f"{t}_codebook.csv", usecols=["sub_theme", "variable_code"],
+                                   dtype=str)
+        except (ValueError, OSError):  # read for every message: a bad file must stop only its own topic's questions
+            continue
+        for title, group in codebook.groupby("sub_theme", sort=False):
+            if " by " in title:
+                titles.setdefault(words(title), (t, title, list(group["variable_code"])))
+    # Not part of a title: the number in "1. Age by ...", and the heading of the bot's own list, copied along with it
+    text = words(re.sub(r"^[^\w\n]*\d\d?[.)]\s|Combinations published in the [\w-]+ data:", "", question, flags=re.M))
+    # One title may begin like another, or like two of them run together ("Sex by Age (Hispanic ...)"), so a title is
+    # taken only if everything after it can still be read as titles.
+    known = "|".join(titles)  # words() leaves nothing to escape
+    pasted = re.findall(f"(?:{known})(?=(?:{known})*$)", text)
+    return [titles[w] for w in dict.fromkeys(pasted)] if "".join(pasted) == text else []
+
+
+def broadest(path: dict) -> list:
+    """The codes to list: all of them, or as many label levels as fit in MAX_LINES.
+
+    A level counts only if every group cut below it has a row of its own, so nothing goes missing unseen.
+    """
+    paths = set(path.values())
+    for depth in range(max(map(len, paths)), 0, -1):  # the most levels first
+        keep = [c for c, p in path.items() if len(p) <= depth]
+        if 1 < len(keep) <= MAX_LINES and {p[:depth] for p in paths} <= paths:  # never the total alone
+            return keep
+    return list(path)
+
+
+def list_table(title: str, rows: pd.DataFrame, labels: dict) -> tuple[str, bool]:
+    """(one title's rows as a nested list, whether it was cut); sets their pct, each count's share of its own group."""
+    value, name = (dict(zip(rows["variable_code"], rows[k])) for k in ("value", "label"))
+    codes = sorted(value, key=lambda c: (table(c), c))  # Census order: a group comes before the rows inside it
+    path = {c: (table(c), *re.split(f"{LEVEL_SEP}| — ", labels[c])) for c in codes}  # " — ": a topic file's own label
+    for c in codes:  # a table's total holds all of its rows, though their labels don't start with "Total"
+        if c == f"{table(c)}_001E" and not any(path[o][:len(path[c])] == path[c] for o in codes if o != c):
+            path[c] = path[c][:1]
+    listed, pct, lines, inside = broadest(path), {}, [], {}
+    for c in codes:
+        groups = [g for g in codes if path[g] != path[c] and path[g] == path[c][:len(path[g])]]  # broadest first
+        kind = NOT_ADDITIVE.search(f"{title} {labels[c]}")  # "Median", "Percent": not a count, so it has no share
+        # Nor has a count whose own group has no row: insured boys under 6 are 8.7% of all males, which would read as
+        # the share of those boys (98.8%).
+        if groups and not kind and path[groups[-1]] == path[c][:-1] and value[groups[-1]] > 0:
+            pct[c] = round(100 * value[c] / value[groups[-1]], 1)
+        if c not in listed:
+            continue
+        # A total is named after what the table counts ("Households"). Where only the title says it is a median
+        # (B20004), the line says so too, or $37,112 would read as a number of people.
+        text = f"{kind[0]}, {name[c]}" if kind and kind[0] not in labels[c] else name[c]
+        if groups:
+            text = LEVEL_SEP.join(path[c][len(path[groups[-1]]):])
+            if not kind:
+                inside.setdefault(groups[-1], []).append(value[c])
+        figure = num(value[c]) + ("%" if "Percent" in labels[c] else "") if pd.notna(value[c]) else "not available"
+        if pd.notna(pct.get(c)):
+            figure += f" ({num(pct[c])}%)" if pct[c] or not value[c] else " (less than 0.1%)"
+        lines.append(f"{'  ' * len(groups)}- {text}: {figure}")
+    rows["pct"] = rows["variable_code"].map(pct).astype(float)
+    cut = [c for c in codes if c not in listed]
+    if cut:  # said first: under "Employment Status by Sex and Age" a line with everyone of an age reads as the employed
+        lines = [f"The download has {len(codes)} rows of this table, so only the {len(listed)} broadest are listed. Each "
+                 f"is the total of its group; the others split these groups further, for example {labels[cut[0]]}.", "", *lines]
+    if any(sum(v) < value[g] for g, v in inside.items()):  # never true when a line has no value
+        lines += ["", "Some of this table's rows are not downloaded, so the lines under a group can add up to less than it."]
+    return "\n".join(lines), bool(cut)
+
+
+def list_tables(tables: list, city: str, year: int, outputs: Path) -> dict:
+    """ask()'s result for a message of titles: every table in turn, for the city as a whole."""
+    loaded, parts, any_cut = {}, [], False
+    for topic, title, codes in tables:
+        con, codebook = loaded[topic] = loaded.get(topic) or load_db(city, topic, year, outputs)
+        filters = {**validate_filters({"variable_codes": codes[:1]}, codebook), "variable_codes": codes}
+        rows = run_query(con, filters)
+        labels = dict(zip(codebook["variable_code"], codebook["label"].astype(str)))
+        text, cut = list_table(title, rows, labels) if len(rows) else ("Not in the downloaded data.", False)
+        any_cut = any_cut or cut
+        parts.append({"filters": filters, "rows": len(rows), "topic": topic, "answer": f"**{title}**\n\n{text}",
+                      "data": rows})
+    r = combine(parts, [title for _, title, _ in tables]) if len(parts) > 1 else parts[0]
+    answer = f"ACS {year} 5-year estimates for {r['data'].NAME.iloc[0] if r['rows'] else city}."
+    if r["rows"] and r["data"]["pct"].notna().any():
+        answer += " A percent in parentheses is the line's share of the group it is listed under."
+    answer += f"\n\n{r['answer']}"
+    if any_cut:
+        answer += ('\n\nFor a row that is not listed, ask about it, or open "How this was answered" on the chat page, '
+                   "which has every downloaded row.")
+    return {**r, "answer": answer}
+
+
 def ask(question: str, city: str = "lawrence", topic: str = "demographics", year: int = 2022,
         llm=None, outputs: Path = ROOT / "outputs", _hop: bool = True, *, charted: bool = False,
         _split: bool = True) -> dict:
     """charted: the page draws the answer's rows as a chart, so the answer must not say it can't."""
+    tables = titled_tables(question, city, topic, year, outputs)
+    if tables:
+        return list_tables(tables, city, year, outputs)
     llm = llm or gemini()
     con, codebook = load_db(city, topic, year, outputs)
     have = downloaded_topics(city, year, outputs)

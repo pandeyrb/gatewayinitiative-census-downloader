@@ -288,6 +288,14 @@ python -m chatbot.census_chat --show-filters "How many households speak only Eng
   residents speak Spanish?". The Census publishes no table of language by sex, so "How many
   Spanish-speaking women live in Lawrence?" gets a plain "not available" plus the list of published
   combinations. The bot never builds a combination by multiplying or adding separate totals.
+- The titles in that list work as questions. Paste one ("Poverty Status in the Past 12 Months by Age by
+  Language Spoken at Home for the Population 5 Years and Over") or several at once, and each table comes
+  back as an indented list for the whole city. A count shows its share of the group it sits in; medians
+  and percents show none, nor does a count whose own group has no row in the download. Code writes this
+  reply from the rows, without Gemini. A title with more than 40 rows is cut to its broadest groups, which
+  can leave out a split the title names; the chat page keeps every downloaded row under **How this was
+  answered**. This works for titles on their own: with anything else in the message ("Chart …",
+  "… in tract 2502") it is an ordinary question, declined if it needs more than 12 variables.
 - Gemini overload and rate-limit errors are retried three times, then reported in one line.
 - Set `GEMINI_MODEL` to use another model (default `gemini-2.5-flash` on Vertex AI,
   `gemini-3.5-flash-lite` with an API key).

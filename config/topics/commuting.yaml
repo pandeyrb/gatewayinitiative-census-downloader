@@ -81,10 +81,10 @@ variable_groups:
         label: "90 or more minutes"
 
   mean_travel_time:
-    label: "Mean Travel Time to Work"
+    label: "Aggregate Travel Time to Work (Minutes)"
     variables:
       - code: B08013_001E
-        label: "Mean travel time to work — workers 16+ who did not work from home (minutes)"
+        label: "Aggregate travel time to work (minutes) — workers 16+ who did not work from home"
 
   vehicles_available:
     label: "Vehicles Available (Occupied Housing Units)"

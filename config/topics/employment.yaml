@@ -206,7 +206,7 @@ variable_groups:
       - code: B08301_015E
         label: "Ferryboat"
       - code: B08301_016E
-        label: "Taxicab, motorcycle, bicycle, or other"
+        label: "Taxicab"
       - code: B08301_017E
         label: "Motorcycle"
       - code: B08301_018E
@@ -249,31 +249,31 @@ variable_groups:
         label: "90 or more minutes"
 
   earnings:
-    label: "Median Earnings by Sex (Full-Time Year-Round Workers 16+)"
+    label: "Median Earnings by Sex and Work Experience (Population 16+ with Earnings)"
     variables:
       - code: B20017_001E
-        label: "Total full-time year-round workers 16 years and over"
+        label: "Median earnings (dollars): all workers 16+ with earnings"
       - code: B20017_002E
-        label: "Male full-time year-round workers"
-      - code: B20017_003E
         label: "Male: Median earnings (dollars)"
+      - code: B20017_003E
+        label: "Male: Median earnings, worked full-time year-round (dollars)"
       - code: B20017_005E
-        label: "Female full-time year-round workers"
-      - code: B20017_006E
         label: "Female: Median earnings (dollars)"
+      - code: B20017_006E
+        label: "Female: Median earnings, worked full-time year-round (dollars)"
 
   earnings_by_education:
     label: "Median Earnings by Educational Attainment"
     variables:
       - code: B20004_001E
-        label: "Total population 25 years and over with earnings"
+        label: "Median earnings (dollars): all workers 25+ with earnings"
       - code: B20004_002E
-        label: "Less than high school graduate"
+        label: "Median earnings (dollars): less than high school graduate"
       - code: B20004_003E
-        label: "High school graduate (includes equivalency)"
+        label: "Median earnings (dollars): high school graduate (includes equivalency)"
       - code: B20004_004E
-        label: "Some college or associate's degree"
+        label: "Median earnings (dollars): some college or associate's degree"
       - code: B20004_005E
-        label: "Bachelor's degree"
+        label: "Median earnings (dollars): bachelor's degree"
       - code: B20004_006E
-        label: "Graduate or professional degree"
+        label: "Median earnings (dollars): graduate or professional degree"

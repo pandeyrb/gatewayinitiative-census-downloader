@@ -6,3 +6,6 @@ __pycache__/
 *.csv
 *.xlsx
 shapefiles/
+# Streamlit agent skills: symlinks into the local .venv, made by Streamlit's skill installer
+.agents/skills/developing-with-streamlit
+.claude/skills/developing-with-streamlit

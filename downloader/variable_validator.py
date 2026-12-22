@@ -217,7 +217,7 @@ def _fetch_shell_cached(
     shell = {
         code: meta.get("label", code)
         for code, meta in variables.items()
-        if code.endswith("E") and not code.endswith("EA")
+        if "_" in code and code.endswith("E") and not code.endswith("EA")  # "_" skips NAME
     }
 
     cache_dir.mkdir(parents=True, exist_ok=True)

@@ -53,14 +53,14 @@ variable_groups:
         label: "Female: Production, transportation, and material moving"
 
   earnings_by_sex:
-    label: "Median Earnings by Sex (Full-Time Year-Round Workers)"
+    label: "Median Earnings by Sex (Population 16+ with Earnings)"
     variables:
       - code: B20002_001E
-        label: "Median earnings — all workers (full-time, year-round)"
+        label: "Median earnings — all workers 16+ with earnings"
       - code: B20002_002E
-        label: "Median earnings — male (full-time, year-round)"
+        label: "Median earnings — male"
       - code: B20002_003E
-        label: "Median earnings — female (full-time, year-round)"
+        label: "Median earnings — female"
 
   income_inequality:
     label: "Income Inequality"
@@ -69,7 +69,7 @@ variable_groups:
         label: "Gini index of income inequality (0 = perfect equality, 1 = maximum inequality)"
 
   mean_travel_time:
-    label: "Mean Travel Time to Work"
+    label: "Aggregate Travel Time to Work (Minutes)"
     variables:
       - code: B08013_001E
-        label: "Mean travel time to work — workers 16+ who did not work from home (minutes)"
+        label: "Aggregate travel time to work (minutes) — workers 16+ who did not work from home"

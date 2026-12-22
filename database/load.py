@@ -27,11 +27,15 @@ def load_observations(df):
 
 
 def load_indicators(df):
-    # Prepare SQL INSERT statement
+    # Insert new indicators and correct stored labels that have changed.
+    # Some codes are in several topics with different wording (B08301_002E is in commuting and
+    # employment), so a stored label is only updated from the category it was first loaded under.
     sql_insert = '''
-    INSERT INTO acs.indicators (acs_code, category_id, indicator_name, table_code)
+    INSERT INTO acs.indicators AS stored (acs_code, category_id, indicator_name, table_code)
     VALUES (%s, %s, %s, %s)
-    ON CONFLICT (acs_code) DO NOTHING'''
+    ON CONFLICT (acs_code) DO UPDATE SET indicator_name = EXCLUDED.indicator_name
+    WHERE stored.category_id = EXCLUDED.category_id
+      AND stored.indicator_name IS DISTINCT FROM EXCLUDED.indicator_name'''
 
     # Convert DataFrame rows into tuples
     records = []
@@ -46,9 +50,10 @@ def load_indicators(df):
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.executemany(sql_insert, records)
+            changed = cur.rowcount
 
     # Report results
-    print(f"Processed {len(records)} indicator records.")
+    print(f"Processed {len(records)} indicator records ({changed} added or relabeled).")
 
 
  

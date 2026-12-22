@@ -218,7 +218,7 @@ variable_groups:
       - code: B22001_002E
         label: "Received SNAP/food stamps in past 12 months"
       - code: B22001_003E
-        label: "Did not receive SNAP/food stamps"
+        label: "Received SNAP/food stamps — with at least one person 60 or over"
       - code: B22003_001E
         label: "Total households (SNAP by poverty status)"
       - code: B22003_002E
@@ -249,10 +249,12 @@ variable_groups:
         label: "Below poverty: Other family — male householder, no wife"
       - code: B17010_011E
         label: "Below poverty: Male householder — with related children under 18"
-      - code: B17010_017E
+      - code: B17010_016E
         label: "Below poverty: Other family — female householder, no husband"
-      - code: B17010_018E
+      - code: B17010_017E
         label: "Below poverty: Female householder — with related children under 18"
+      - code: B17010_018E
+        label: "Below poverty: Female householder — with related children under 5 only"
       - code: B17010_022E
         label: "At or above poverty level"
       - code: B17010_023E

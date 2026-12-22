@@ -9,6 +9,7 @@ Handles:
 """
 
 import os
+import re
 import time
 import sys
 from pathlib import Path
@@ -25,6 +26,8 @@ from downloader.geo_resolver import (
     build_geoid,
 )
 
+CENSUS_NA_BELOW = -222222222  # Census annotation codes run from -222222222 to -999999999
+
 load_dotenv()
 
 _CHUNK_SIZE = 44  # variables per request; +NAME = 45 total, safely under API cap of 50
@@ -39,9 +42,9 @@ class CensusClient:
         self.api_key = os.getenv("CENSUS_API_KEY")
         if not self.api_key:
             print(
-                "WARNING: CENSUS_API_KEY not set. Requests will be unauthenticated "
-                "and subject to lower rate limits (~500/day). "
-                "Get a free key at https://api.census.gov/signup.html",
+                "WARNING: CENSUS_API_KEY not set. The Census API now rejects requests "
+                "without a key (\"Missing Key\"). "
+                "Get a free key at https://api.census.gov/data/key_signup.html and add it to .env",
                 file=sys.stderr,
             )
 
@@ -148,7 +151,11 @@ class CensusClient:
         try:
             data = resp.json()
         except ValueError:
-            print(f"    ERROR: non-JSON response: {resp.text[:200]}", file=sys.stderr)
+            if re.search(r"<title>\s*(Missing|Invalid) Key", resp.text, re.I):
+                print("    ERROR: the Census API rejected the API key (missing or invalid). "
+                      "Set a valid CENSUS_API_KEY in .env.", file=sys.stderr)
+            else:
+                print(f"    ERROR: non-JSON response: {resp.text[:200]}", file=sys.stderr)
             return None
 
         if not data or not isinstance(data, list) or len(data) < 2:
@@ -159,10 +166,12 @@ class CensusClient:
         df = pd.DataFrame(rows, columns=headers)
 
         # Geo and label columns stay as strings; all variable columns go numeric.
-        # -666666666 is the Census suppression/N/A sentinel → convert to NaN.
+        # The Census marks cells it can't publish with large negative codes (-666666666, -888888888 for
+        # "not applicable" in subject tables, ...); no estimate is that low, so all of them become NaN.
         _GEO_COLS = frozenset({"NAME", "state", "county", "tract", "block group", "block", "place"})
         for col in df.columns:
             if col not in _GEO_COLS:
-                df[col] = pd.to_numeric(df[col], errors="coerce").replace(-666666666, float("nan"))
+                values = pd.to_numeric(df[col], errors="coerce")
+                df[col] = values.mask(values <= CENSUS_NA_BELOW)
 
         return df

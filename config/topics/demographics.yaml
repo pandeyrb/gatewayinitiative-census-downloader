@@ -262,17 +262,17 @@ variable_groups:
       - code: B06007_003E
         label: "Speak Spanish"
       - code: B06007_004E
-        label: "Speak Spanish — speak English less than very well"
+        label: "Speak Spanish — speak English very well"
       - code: B06007_005E
-        label: "Speak other Indo-European languages"
+        label: "Speak Spanish — speak English less than very well"
       - code: B06007_006E
-        label: "Speak other Indo-European — speak English less than very well"
-      - code: B06007_007E
-        label: "Speak Asian and Pacific Island languages"
-      - code: B06007_008E
-        label: "Speak Asian/PI — speak English less than very well"
-      - code: B06007_009E
         label: "Speak other languages"
+      - code: B06007_007E
+        label: "Speak other languages — speak English very well"
+      - code: B06007_008E
+        label: "Speak other languages — speak English less than very well"
+      - code: B06007_009E
+        label: "Born in state of residence (total)"
 
   linguistic_isolation:
     label: "Household Linguistic Isolation"
@@ -282,29 +282,29 @@ variable_groups:
       - code: B16002_002E
         label: "English only"
       - code: B16002_003E
-        label: "Spanish: linguistically isolated"
-      - code: B16002_004E
-        label: "Spanish: not linguistically isolated"
-      - code: B16002_005E
         label: "Spanish: total"
+      - code: B16002_004E
+        label: "Spanish: limited English speaking household"
+      - code: B16002_005E
+        label: "Spanish: not a limited English speaking household"
       - code: B16002_006E
-        label: "Other Indo-European: linguistically isolated"
+        label: "French, Haitian, or Cajun: total"
       - code: B16002_007E
-        label: "Other Indo-European: not linguistically isolated"
+        label: "French, Haitian, or Cajun: limited English speaking household"
       - code: B16002_008E
-        label: "Other Indo-European: total"
+        label: "French, Haitian, or Cajun: not a limited English speaking household"
       - code: B16002_009E
-        label: "Asian and Pacific Island: linguistically isolated"
+        label: "German or other West Germanic: total"
       - code: B16002_010E
-        label: "Asian and Pacific Island: not linguistically isolated"
+        label: "German or other West Germanic: limited English speaking household"
       - code: B16002_011E
-        label: "Asian and Pacific Island: total"
+        label: "German or other West Germanic: not a limited English speaking household"
       - code: B16002_012E
-        label: "Other: linguistically isolated"
+        label: "Russian, Polish, or other Slavic: total"
       - code: B16002_013E
-        label: "Other: not linguistically isolated"
+        label: "Russian, Polish, or other Slavic: limited English speaking household"
       - code: B16002_014E
-        label: "Other: total"
+        label: "Russian, Polish, or other Slavic: not a limited English speaking household"
 
   households:
     label: "Household & Family Type"
@@ -336,13 +336,13 @@ variable_groups:
       - code: B11003_003E
         label: "Married-couple: with children under 18 years"
       - code: B11003_010E
-        label: "Other family: male householder, no wife"
+        label: "Other family: male householder, no spouse — own children under 18"
       - code: B11003_011E
-        label: "Other family: male householder — with children under 18"
+        label: "Other family: male householder, no spouse — own children under 6 only"
       - code: B11003_016E
-        label: "Other family: female householder, no husband"
+        label: "Other family: female householder, no spouse — own children under 18"
       - code: B11003_017E
-        label: "Other family: female householder — with children under 18"
+        label: "Other family: female householder, no spouse — own children under 6 only"
 
   disability:
     label: "Disability Status (Civilian Noninstitutionalized Population)"
@@ -351,6 +351,8 @@ variable_groups:
         label: "Total civilian noninstitutionalized population"
       - code: B18101_002E
         label: "Male"
+      - code: B18101_004E
+        label: "Male: Under 5 years — with a disability"
       - code: B18101_007E
         label: "Male: 5 to 17 years — with a disability"
       - code: B18101_010E
@@ -363,6 +365,8 @@ variable_groups:
         label: "Male: 75 years and over — with a disability"
       - code: B18101_021E
         label: "Female"
+      - code: B18101_023E
+        label: "Female: Under 5 years — with a disability"
       - code: B18101_026E
         label: "Female: 5 to 17 years — with a disability"
       - code: B18101_029E
